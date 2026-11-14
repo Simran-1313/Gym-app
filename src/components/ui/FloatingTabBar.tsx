@@ -13,7 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { BLUR, FONTS, MOTION, RADIUS } from '../../config/theme';
+import { BLUR, FONTS, MOTION, RADIUS, TAB_BAR, TYPOGRAPHY } from '../../config/theme';
 import { useAuth } from '../../context/AuthContext';
 import { useThemeColors } from '../../hooks/useThemeColors';
 
@@ -130,7 +130,7 @@ export const FloatingTabBar: React.FC<BottomTabBarProps> = ({
   }
 
   return (
-    <View style={[styles.container, { bottom: Math.max(insets.bottom, 10) + 2 }]}>
+    <View style={[styles.container, { bottom: Math.max(insets.bottom, TAB_BAR.minBottom) + TAB_BAR.gap }]}>
       {/* Blur + a near-opaque wash already separate this from scrolling content
           — a drop shadow on top of that is redundant, not load-bearing. */}
       <View style={[styles.bar, { borderColor: colors.cardBorder }]}>
@@ -181,8 +181,8 @@ export const FloatingTabBar: React.FC<BottomTabBarProps> = ({
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    left: 14,
-    right: 14,
+    left: TAB_BAR.sideInset,
+    right: TAB_BAR.sideInset,
     alignItems: 'center',
   },
   bar: {
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'center',
-    height: 64,
+    height: TAB_BAR.height,
     paddingHorizontal: 4,
     paddingTop: 6,
   },
@@ -218,7 +218,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
   },
   tabLabel: {
-    fontSize: 10.5,
+    fontSize: TYPOGRAPHY.micro.fontSize,
+    lineHeight: TYPOGRAPHY.micro.lineHeight,
     letterSpacing: 0.1,
     textAlign: 'center',
     marginTop: 3,

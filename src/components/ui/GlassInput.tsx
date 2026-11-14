@@ -26,6 +26,8 @@ interface Props extends TextInputProps {
   rightIcon?: React.ReactNode;
   /** Inline validation message; also turns the border to the danger color. */
   error?: string | null;
+  /** Helper text under the field (rules, format) — replaced by `error` when present. */
+  hint?: string;
 }
 
 export const GlassInput: React.FC<Props> = ({
@@ -38,8 +40,11 @@ export const GlassInput: React.FC<Props> = ({
   style,
   multiline,
   error,
+  hint,
+  editable,
   ...rest
 }) => {
+  const disabled = editable === false;
   const colors = useThemeColors();
 
   const focused = useSharedValue(0);
@@ -55,18 +60,28 @@ export const GlassInput: React.FC<Props> = ({
 
   return (
     <View style={[styles.field, containerStyle]}>
-      {label ? <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text> : null}
+      {label ? (
+        <Text style={[styles.label, { color: colors.textSecondary }]} importantForAccessibility="no">
+          {label}
+        </Text>
+      ) : null}
+      <View>
       <Animated.View
         style={[
           styles.inputRow,
           multiline && styles.inputRowMultiline,
           borderStyle,
           { backgroundColor: colors.surface },
+          disabled && styles.disabled,
         ]}
       >
         {leftIcon}
         <TextInput
+          accessibilityLabel={label}
+          accessibilityHint={error ?? hint}
+          accessibilityState={{ disabled }}
           {...rest}
+          editable={editable}
           multiline={multiline}
           style={[styles.input, multiline && styles.inputMultiline, { color: colors.text }, style]}
           placeholderTextColor={colors.textMuted}
@@ -84,10 +99,13 @@ export const GlassInput: React.FC<Props> = ({
         {rightIcon}
       </Animated.View>
       {isFocused ? <View style={[styles.focusGlow, { backgroundColor: colors.primaryGlow }]} pointerEvents="none" /> : null}
+      </View>
       {error ? (
-        <Text style={[styles.error, { color: colors.danger }]} accessibilityLiveRegion="polite">
+        <Text style={[styles.error, { color: colors.danger }]} accessibilityLiveRegion="polite" accessibilityRole="alert">
           {error}
         </Text>
+      ) : hint ? (
+        <Text style={[styles.error, { color: colors.textMuted }]}>{hint}</Text>
       ) : null}
     </View>
   );
@@ -114,6 +132,7 @@ const styles = StyleSheet.create({
   },
   input: INPUT_TEXT,
   error: { fontFamily: INPUT_LABEL.fontFamily, fontSize: 12, lineHeight: 16 },
+  disabled: { opacity: 0.5 },
   inputMultiline: { height: undefined, minHeight: INPUT.multilineMinHeight - INPUT.multilinePaddingVertical * 2 - INPUT.borderWidth * 2, textAlignVertical: 'top' },
   focusGlow: {
     position: 'absolute',

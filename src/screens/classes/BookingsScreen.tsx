@@ -10,13 +10,16 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonActions, useNavigation } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getMyBookings, cancelBooking } from '../../services/member.service';
 import { ClassBooking } from '../../types';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { StatusPill } from '../../components/ui/StatusPill';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { FONTS, RADIUS } from '../../config/theme';
+import { SectionLabel as SharedSectionLabel } from '../../components/ui/SectionLabel';
+import { SkeletonRows } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
+import { ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { solidFillFor } from '../../utils/color';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import type { ThemeColors } from '../../config/theme';
@@ -34,15 +37,11 @@ import { GlassOverlay } from '../../components/ui/GlassOverlay';
  * 40×40 r12, `.checkin-name` 13.5/600, `.checkin-meta` 11.5, `.booking-status`
  * 9.5/700 uppercase pill, past rows at 0.75 opacity.
  *
- * The screen keeps the native stack header (`ClassSchedules` sets
- * `headerShown:false` but `MyBookings` does not — that's set in
- * AppNavigator.tsx, out of scope here), so there's no custom navbar; the
- * prototype's back-arrow + "My Bookings" title is already provided by that
- * header.
+ * Uses the shared ScreenHeader like every other pushed screen.
  */
 
-const GUTTER = 18; // .scroll { padding: 0 18px 18px }
-const ROW_GAP = 9; // .booking-row { margin-bottom: 9px }
+const GUTTER = SPACING.gutter;
+const ROW_GAP = SPACING.sm;
 /** rgba(color, 0.14) wash behind `.checkin-icon` / `.booking-status` — same ratio as `#screen-checkins`. */
 const WASH = '24';
 
@@ -87,14 +86,8 @@ const isUpcoming = (status: StatusKey) => status === 'BOOKED' || status === 'WAI
 
 /* ─── Section label (`.section-label`) ─── */
 
-const SectionLabel: React.FC<{ children: string; colors: ThemeColors; zeroTop?: boolean }> = ({
-  children,
-  colors,
-  zeroTop,
-}) => (
-  <Text style={[s.sectionLabel, { color: colors.textMuted }, zeroTop && s.sectionLabelZero]}>
-    {children}
-  </Text>
+const SectionLabel: React.FC<{ children: string; zeroTop?: boolean }> = ({ children, zeroTop }) => (
+  <SharedSectionLabel title={children} style={[s.sectionLabel, zeroTop && s.sectionLabelZero]} />
 );
 
 /* ─── Booking row (`.card.booking-row`) ─── */
@@ -121,7 +114,7 @@ const BookingRow: React.FC<{
           { backgroundColor: cfg.neutral ? colors.inset : `${cfg.color}${WASH}` },
         ]}
       >
-        <Ionicons name={cfg.icon} size={17} color={cfg.color} />
+        <Ionicons name={cfg.icon} size={ICON.sm} color={cfg.color} />
       </View>
 
       <View style={s.rowCopy}>
@@ -136,9 +129,13 @@ const BookingRow: React.FC<{
       {/* Solid fill + white text: a 9.5px coloured label on a faint wash of
           the same colour was too low-contrast to read. `solidFillFor` deepens
           each status colour just enough for white to clear AA. */}
-      <View style={[s.statusPill, { backgroundColor: cfg.neutral ? colors.inset : solidFillFor(cfg.color) }]}>
-        <Text style={[s.statusText, { color: cfg.neutral ? colors.textSecondary : '#FFFFFF' }]}>{cfg.label}</Text>
-      </View>
+      {cfg.neutral ? (
+        <StatusPill label={cfg.label} tone="neutral" caps />
+      ) : (
+        <StatusPill label={cfg.label} solid wash={solidFillFor(cfg.color)} caps />
+      )}
+      {/* Says the row is tappable (it opens the cancel sheet). */}
+      {canCancel ? <Ionicons name="chevron-forward" size={ICON.sm} color={colors.textMuted} /> : null}
     </GlassCard>
   );
 
@@ -154,6 +151,7 @@ const BookingRow: React.FC<{
       <StaggerItem index={index} reflow>
         <Pressable
           onPress={() => onCancelPress(booking)}
+          style={({ pressed }) => pressed && s.pressed}
           accessibilityRole="button"
           accessibilityLabel={
             booking.status === 'WAITLISTED'
@@ -175,7 +173,7 @@ const BookingRow: React.FC<{
 };
 
 export const BookingsScreen: React.FC = () => {
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const colors = useThemeColors();
   const navigation = useNavigation();
 
@@ -191,8 +189,8 @@ export const BookingsScreen: React.FC = () => {
     try {
       const data = await getMyBookings();
       setBookings(data);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load bookings');
+    } catch (err: unknown) {
+      setError(userMessage(err, 'Your bookings didn’t load. Check your connection and try again.'));
     }
   }, []);
 
@@ -207,15 +205,19 @@ export const BookingsScreen: React.FC = () => {
   }, [load]);
 
   const confirmCancel = async () => {
-    if (!cancelTarget) return;
+    if (!cancelTarget || cancellingId) return;
     setCancellingId(cancelTarget.id);
     try {
       await cancelBooking(cancelTarget.id);
       await load();
       setCancelTarget(null);
     } catch (err: unknown) {
+      const leaving = cancelTarget.status === 'WAITLISTED';
       setCancelTarget(null);
-      Alert.alert('Error', err instanceof Error ? err.message : 'Cancel failed');
+      Alert.alert(
+        leaving ? 'Still on the waitlist' : 'Booking not cancelled',
+        userMessage(err, 'Couldn’t reach the gym. Nothing changed — try again.'),
+      );
     } finally {
       setCancellingId(null);
     }
@@ -225,7 +227,7 @@ export const BookingsScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         <ScreenHeader title="My Bookings" onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined} />
-        <LoadingSpinner fullScreen />
+        <SkeletonRows count={5} style={styles.skeleton} />
       </AnimatedScreen>
     );
   }
@@ -252,12 +254,14 @@ export const BookingsScreen: React.FC = () => {
         destructive
         loading={!!cancellingId}
         onConfirm={confirmCancel}
-        onCancel={() => setCancelTarget(null)}
+        onCancel={() => {
+          if (!cancellingId) setCancelTarget(null);
+        }}
       />
 
       <ScrollView
         style={styles.root}
-        contentContainerStyle={[styles.content, { paddingTop: 12, paddingBottom: insets.bottom + GUTTER }]}
+        contentContainerStyle={[styles.content, { paddingTop: SPACING.md - 4, paddingBottom: bottomSpace }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
         showsVerticalScrollIndicator={false}
       >
@@ -281,7 +285,7 @@ export const BookingsScreen: React.FC = () => {
           <>
             {upcoming.length > 0 && (
               <>
-                <SectionLabel colors={colors} zeroTop>Upcoming</SectionLabel>
+                <SectionLabel zeroTop>Upcoming</SectionLabel>
                 {upcoming.map((b, i) => (
                   <BookingRow
                     key={b.id}
@@ -296,7 +300,7 @@ export const BookingsScreen: React.FC = () => {
             )}
             {past.length > 0 && (
               <>
-                <SectionLabel colors={colors} zeroTop={upcoming.length === 0}>Past</SectionLabel>
+                <SectionLabel zeroTop={upcoming.length === 0}>Past</SectionLabel>
                 {past.map((b, i) => (
                   <BookingRow
                     key={b.id}
@@ -318,57 +322,35 @@ export const BookingsScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  // .scroll { padding: 0 18px 18px }
   content: { paddingHorizontal: GUTTER },
+  skeleton: { paddingHorizontal: GUTTER, paddingTop: SPACING.md - 4 },
 });
 
 const s = StyleSheet.create({
-  // .section-label { font-size:10.5; weight:700; letter-spacing:.08em; margin:14px 2px 10px }
-  sectionLabel: {
-    fontSize: 10.5,
-    fontFamily: FONTS.bodyBold,
-    letterSpacing: 0.84,
-    textTransform: 'uppercase',
-    marginTop: 14,
-    marginBottom: 10,
-    marginHorizontal: 2,
-  },
+  sectionLabel: { marginTop: SPACING.md - 2, marginBottom: SPACING.sm + 2, marginHorizontal: 2 },
   sectionLabelZero: { marginTop: 0 },
+  pressed: { opacity: 0.7 },
 
-  // .booking-row { gap:12px; padding:14px 15px; margin-bottom:9px }
   row: { marginBottom: ROW_GAP },
   rowPast: { opacity: 0.75 },
   rowInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 15,
+    gap: SPACING.md - 4,
+    paddingVertical: SPACING.md - 2,
+    paddingHorizontal: SPACING.md,
   },
   rowCopy: { flex: 1 },
 
-  // .checkin-icon { 40×40; radius 12 }
   checkinIcon: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  checkinName: { fontSize: 13.5, fontFamily: FONTS.bodySemi }, // .checkin-name { weight:600 }
-  checkinMeta: { fontSize: 11.5, fontFamily: FONTS.body, marginTop: 2 }, // .checkin-meta
+  checkinName: TYPOGRAPHY.cardTitle,
+  checkinMeta: { ...TYPOGRAPHY.caption, marginTop: 2 },
 
-  // .booking-status { 9.5/700; padding:4px 9px; radius:100; uppercase; .03em }
-  statusPill: {
-    paddingVertical: 4,
-    paddingHorizontal: 9,
-    borderRadius: RADIUS.full,
-  },
-  statusText: {
-    fontSize: 9.5,
-    fontFamily: FONTS.bodyBold,
-    textTransform: 'uppercase',
-    letterSpacing: 0.29,
-  },
 });

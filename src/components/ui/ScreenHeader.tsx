@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FONTS, FONT_SIZE } from '../../config/theme';
+import { FONTS, FONT_SIZE, SPACING } from '../../config/theme';
 import { useThemeColors } from '../../hooks/useThemeColors';
 
 /**
@@ -13,7 +13,7 @@ import { useThemeColors } from '../../hooks/useThemeColors';
  * `default` — a pushed screen with a back action (My Diet Plan is where this
  * was pulled from): 56pt content row, `colors.surfaceElevated` background
  * with a bottom hairline reading as a bar sitting *above* the content, a
- * 24px back chevron, `FONTS.displaySemi` at 17px, centered in the row.
+ * 24px back chevron, `FONTS.displaySemi` at 17px, left-aligned on the gutter.
  *
  * `large` — a bottom-tab root (Classes, Chat, Check-In, Profile). These
  * used to get the exact same compact bar as every pushed sub-screen, which
@@ -68,7 +68,6 @@ export const ScreenHeader: React.FC<Props> = ({ title, onBack, right, variant = 
         {onBack ? (
           <Pressable
             onPress={onBack}
-            hitSlop={8}
             style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.6 }]}
             accessibilityRole="button"
             accessibilityLabel="Go back"
@@ -95,24 +94,26 @@ const styles = StyleSheet.create({
     height: SCREEN_HEADER_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    // Same gutter as screen content, so titles line up with the cards below.
+    paddingHorizontal: SPACING.gutter,
   },
+  // 44pt target; the -10 margin keeps the chevron glyph optically on the gutter.
   backBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: -6,
-    marginRight: 6,
+    marginLeft: -10,
+    marginRight: 2,
   },
-  backSlot: { width: 32, marginRight: 6 },
+  backSlot: { width: 0 },
   title: {
     flex: 1,
     fontSize: FONT_SIZE.lg,
     fontFamily: FONTS.displaySemi,
     letterSpacing: -0.3,
   },
-  rightSlot: { minWidth: 32, alignItems: 'flex-end', justifyContent: 'center' },
+  rightSlot: { minWidth: 44, alignItems: 'flex-end', justifyContent: 'center' },
 
   largeWrap: {},
   largeRow: {
@@ -120,7 +121,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: SPACING.gutter,
     paddingBottom: 14,
   },
   largeTitle: {

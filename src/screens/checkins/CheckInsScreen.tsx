@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -8,25 +7,24 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
 
 import { getCheckIns } from '../../services/member.service';
 import { CheckIn, Meta } from '../../types';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { useActivity } from '../../context/ActivityContext';
 import { dayKey, startOfDay } from '../../utils/activity';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
+import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { SectionLabel } from '../../components/ui/SectionLabel';
+import { StatRow } from '../../components/ui/StatRow';
+import { StatusPill } from '../../components/ui/StatusPill';
+import { Skeleton, SkeletonBlock, SkeletonRows, SkeletonStats } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
 
 /**
  * Session history, Apple Fitness "Workouts" style: a three-up summary that
@@ -40,7 +38,7 @@ type Colors = ReturnType<typeof useThemeColors>;
 
 const TILE = 40;
 const ROW_PAD_X = SPACING.md;
-const ROW_GAP = 12;
+const ROW_GAP = SPACING.sm + 4;
 /** Separators start where the row's text does, like a grouped iOS list. */
 const SEPARATOR_INSET = ROW_PAD_X + TILE + ROW_GAP;
 
@@ -113,28 +111,17 @@ const groupByDay = (checkIns: CheckIn[]): DayGroup[] => {
 
 /* ─── Summary ─── */
 
-const Stat: React.FC<{ value: string; label: string; colors: Colors }> = ({ value, label, colors }) => (
-  <View style={s.stat}>
-    <Text style={[s.statValue, { color: colors.text }]}>{value}</Text>
-    <Text style={[s.statLabel, { color: colors.textMuted }]}>{label}</Text>
-  </View>
-);
-
-const SummaryCard: React.FC<{ colors: Colors }> = ({ colors }) => {
+const SummaryCard: React.FC = () => {
   const { loaded, stats } = useActivity();
   const dash = '—';
   return (
-    <GlassCard innerStyle={s.statsRow}>
-      <Stat value={loaded ? String(stats.weeklyVisits) : dash} label="This week" colors={colors} />
-      <View style={[s.statDivider, { backgroundColor: colors.cardBorder }]} />
-      <Stat
-        value={loaded ? formatMinutes(stats.weeklyMinutes) : dash}
-        label="Active time"
-        colors={colors}
-      />
-      <View style={[s.statDivider, { backgroundColor: colors.cardBorder }]} />
-      <Stat value={loaded ? String(stats.streak.current) : dash} label="Day streak" colors={colors} />
-    </GlassCard>
+    <StatRow
+      items={[
+        { value: loaded ? String(stats.weeklyVisits) : dash, label: 'This week' },
+        { value: loaded ? formatMinutes(stats.weeklyMinutes) : dash, label: 'Active time' },
+        { value: loaded ? String(stats.streak.current) : dash, label: 'Day streak' },
+      ]}
+    />
   );
 };
 
@@ -150,9 +137,13 @@ const SessionRow: React.FC<{ item: CheckIn; colors: Colors }> = ({ item, colors 
     : `${formatClock(item.checkedInAt)} – ${formatClock(item.checkedOutAt as string)}`;
 
   return (
-    <View style={s.row}>
+    <View
+      style={s.row}
+      accessible
+      accessibilityLabel={`Gym session, ${time}, ${method.label}${inProgress ? ', in progress' : mins != null ? `, ${formatMinutes(mins)}` : ''}`}
+    >
       <View style={[s.tile, { backgroundColor: colors.primarySoft }]}>
-        <Ionicons name={method.icon} size={19} color={colors.primary} />
+        <Ionicons name={method.icon} size={ICON.md} color={colors.primary} />
       </View>
 
       <View style={s.rowCopy}>
@@ -165,10 +156,7 @@ const SessionRow: React.FC<{ item: CheckIn; colors: Colors }> = ({ item, colors 
       </View>
 
       {inProgress ? (
-        <View style={[s.pill, { backgroundColor: `${colors.success}1F` }]}>
-          <View style={[s.pillDot, { backgroundColor: colors.success }]} />
-          <Text style={[s.pillText, { color: colors.success }]}>In progress</Text>
-        </View>
+        <StatusPill label="In progress" tone="success" dot />
       ) : (
         <Text style={[s.duration, { color: colors.text }]}>{mins != null ? formatMinutes(mins) : '—'}</Text>
       )}
@@ -178,7 +166,7 @@ const SessionRow: React.FC<{ item: CheckIn; colors: Colors }> = ({ item, colors 
 
 const DaySection: React.FC<{ group: DayGroup; colors: Colors }> = ({ group, colors }) => (
   <View>
-    <Text style={[s.sectionLabel, { color: colors.textMuted }]}>{group.label}</Text>
+    <SectionLabel title={group.label} style={s.sectionLabel} />
     <GlassCard noPadding>
       {group.items.map((ci, i) => (
         <View key={ci.id}>
@@ -190,56 +178,24 @@ const DaySection: React.FC<{ group: DayGroup; colors: Colors }> = ({ group, colo
   </View>
 );
 
-/* ─── Loading skeleton: static shapes under a slow opacity breathe ─── */
+/* ─── Loading skeleton: the summary card and one day of rows ─── */
 
-const HistorySkeleton: React.FC<{ colors: Colors }> = ({ colors }) => {
-  const opacity = useSharedValue(1);
-  useEffect(() => {
-    opacity.value = withRepeat(
-      withTiming(0.55, { duration: 900, easing: Easing.inOut(Easing.quad) }),
-      -1,
-      true,
-    );
-  }, [opacity]);
-  const breathe = useAnimatedStyle(() => ({ opacity: opacity.value }));
-  const block = { backgroundColor: colors.inset };
-
-  return (
-    <Animated.View style={[s.skeleton, breathe]}>
-      <GlassCard innerStyle={s.statsRow}>
-        {[0, 1, 2].map((i) => (
-          <View key={i} style={s.stat}>
-            <View style={[s.skelStatValue, block]} />
-            <View style={[s.skelStatLabel, block]} />
-          </View>
-        ))}
-      </GlassCard>
-      <View>
-        <View style={[s.skelSection, block]} />
-        <GlassCard noPadding>
-          {[0, 1, 2, 3].map((i) => (
-            <View key={i}>
-              {i > 0 ? <View style={[s.separator, { backgroundColor: colors.cardBorder }]} /> : null}
-              <View style={s.row}>
-                <View style={[s.tile, block]} />
-                <View style={s.rowCopy}>
-                  <View style={[s.skelLineWide, block]} />
-                  <View style={[s.skelLineNarrow, block]} />
-                </View>
-                <View style={[s.skelDuration, block]} />
-              </View>
-            </View>
-          ))}
-        </GlassCard>
-      </View>
-    </Animated.View>
-  );
-};
+const HistorySkeleton: React.FC = () => (
+  <View style={s.skeleton}>
+    <SkeletonStats />
+    <View>
+      <Skeleton>
+        <SkeletonBlock width={70} height={11} style={s.skelSection} />
+      </Skeleton>
+      <SkeletonRows count={4} />
+    </View>
+  </View>
+);
 
 /* ─── Main Screen ─── */
 
 export const CheckInsScreen: React.FC = () => {
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('tab');
   const colors = useThemeColors();
   const { refresh: refreshActivity } = useActivity();
 
@@ -259,7 +215,7 @@ export const CheckInsScreen: React.FC = () => {
       setMeta(result.meta);
       setPage(pg);
     } catch (err: unknown) {
-      if (pg === 1) setError(err instanceof Error ? err.message : 'Failed to load check-ins');
+      if (pg === 1) setError(userMessage(err, 'We couldn’t load your check-ins. Pull down or tap Try Again.'));
     }
   }, []);
 
@@ -289,16 +245,16 @@ export const CheckInsScreen: React.FC = () => {
 
       {loading ? (
         <View style={[s.content, { paddingTop: SPACING.md }]}>
-          <HistorySkeleton colors={colors} />
+          <HistorySkeleton />
         </View>
       ) : (
         <FlatList
           style={s.root}
-          contentContainerStyle={[s.content, { paddingTop: SPACING.md, paddingBottom: insets.bottom + 110 }]}
+          contentContainerStyle={[s.content, { paddingTop: SPACING.md, paddingBottom: bottomSpace }]}
           data={error ? [] : groups}
           keyExtractor={(g) => g.key}
           renderItem={({ item }) => <DaySection group={item} colors={colors} />}
-          ListHeaderComponent={<SummaryCard colors={colors} />}
+          ListHeaderComponent={<SummaryCard />}
           showsVerticalScrollIndicator={false}
           onEndReached={loadMore}
           onEndReachedThreshold={0.4}
@@ -306,6 +262,7 @@ export const CheckInsScreen: React.FC = () => {
             error ? (
               <EmptyState
                 icon="warning-outline"
+                tone="error"
                 title="Couldn’t load your sessions"
                 subtitle={error}
                 actionLabel="Try Again"
@@ -321,7 +278,9 @@ export const CheckInsScreen: React.FC = () => {
           }
           ListFooterComponent={
             loadingMore ? (
-              <ActivityIndicator style={s.footer} size="small" color={colors.textMuted} />
+              <View style={s.footer}>
+                <LoadingSpinner />
+              </View>
             ) : null
           }
           refreshControl={
@@ -339,20 +298,8 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   content: { paddingHorizontal: SPACING.gutter, gap: SPACING.lg },
 
-  /* Summary — same recipe as Challenges' stats row */
-  statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: SPACING.md },
-  stat: { flex: 1, alignItems: 'center' },
-  statValue: { ...TYPOGRAPHY.metric, fontSize: 24, fontVariant: ['tabular-nums'] },
-  statLabel: { fontFamily: FONTS.body, fontSize: 11, marginTop: 3 },
-  statDivider: { width: StyleSheet.hairlineWidth, height: 30 },
-
   /* Day groups */
-  sectionLabel: {
-    fontFamily: FONTS.bodySemi,
-    fontSize: 13,
-    marginBottom: SPACING.sm,
-    marginLeft: SPACING.xs,
-  },
+  sectionLabel: { marginLeft: SPACING.xs },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: SEPARATOR_INSET },
 
   row: {
@@ -360,7 +307,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: ROW_GAP,
     paddingHorizontal: ROW_PAD_X,
-    paddingVertical: 12,
+    paddingVertical: SPACING.sm + 4,
   },
   tile: {
     width: TILE,
@@ -370,29 +317,13 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   rowCopy: { flex: 1 },
-  rowTitle: { fontFamily: FONTS.bodySemi, fontSize: 15, letterSpacing: -0.1 },
-  rowMeta: { fontFamily: FONTS.body, fontSize: 12.5, marginTop: 2, fontVariant: ['tabular-nums'] },
-  duration: { fontFamily: FONTS.displaySemi, fontSize: 16, letterSpacing: -0.2, fontVariant: ['tabular-nums'] },
-
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingVertical: 4,
-    paddingHorizontal: 9,
-    borderRadius: RADIUS.full,
-  },
-  pillDot: { width: 6, height: 6, borderRadius: 3 },
-  pillText: { fontFamily: FONTS.bodySemi, fontSize: 11.5 },
+  rowTitle: TYPOGRAPHY.cardTitle,
+  rowMeta: { ...TYPOGRAPHY.caption, marginTop: 2, fontVariant: ['tabular-nums'] },
+  duration: { ...TYPOGRAPHY.sectionTitle, fontVariant: ['tabular-nums'] },
 
   footer: { paddingVertical: SPACING.md },
 
   /* Skeleton */
   skeleton: { gap: SPACING.lg },
-  skelStatValue: { width: 36, height: 22, borderRadius: 6 },
-  skelStatLabel: { width: 52, height: 9, borderRadius: 4, marginTop: 7 },
-  skelSection: { width: 70, height: 11, borderRadius: 4, marginBottom: SPACING.sm + 2, marginLeft: SPACING.xs },
-  skelLineWide: { width: '55%', height: 12, borderRadius: 5 },
-  skelLineNarrow: { width: '75%', height: 9, borderRadius: 4, marginTop: 7 },
-  skelDuration: { width: 40, height: 14, borderRadius: 5 },
+  skelSection: { marginBottom: SPACING.sm + 2, marginLeft: SPACING.xs },
 });

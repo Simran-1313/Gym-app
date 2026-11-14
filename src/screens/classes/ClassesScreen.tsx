@@ -12,7 +12,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import Animated, {
   useAnimatedStyle,
@@ -22,9 +21,14 @@ import Animated, {
 
 import { getClassSchedules, bookClass, joinWaitlist } from '../../services/member.service';
 import { ClassSchedule } from '../../types';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { DayTabs } from '../../components/ui/DayTabs';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { FONTS, MOTION, RADIUS } from '../../config/theme';
+import { IconButton } from '../../components/ui/IconButton';
+import { SectionLabel as SharedSectionLabel } from '../../components/ui/SectionLabel';
+import { Skeleton, SkeletonBlock, SkeletonCards } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
+import { ICON, INPUT, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import type { ThemeColors } from '../../config/theme';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { solidFillFor } from '../../utils/color';
@@ -48,8 +52,8 @@ import { SuccessBurst } from '../../components/ui/SuccessBurst';
 
 /* ─── Prototype metrics ─── */
 
-const GUTTER = 18; // .scroll { padding: 0 18px 18px }
-const ROW_GAP = 10; // .class-card { margin-bottom: 10px }
+const GUTTER = SPACING.gutter;
+const ROW_GAP = SPACING.sm + 2;
 
 /**
  * `.class-book-btn`/`.day-chip.active .dc-n` are dark text on a bright fill in
@@ -121,57 +125,18 @@ const NavBar: React.FC<{ colors: ThemeColors; onBookingsPress: () => void }> = (
     title="Classes"
     variant="large"
     right={
-      <Pressable
-        onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          onBookingsPress();
-        }}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel="My Bookings"
-      >
-        <Ionicons name="calendar-outline" size={22} color={colors.text} />
-      </Pressable>
+      <IconButton icon="calendar-outline" size="lg" color={colors.text} accessibilityLabel="My Bookings" onPress={onBookingsPress} />
     }
   />
 );
 
 /* ─── Section label (`.section-label`) ─── */
 
-const SectionLabel: React.FC<{ children: string; colors: ThemeColors; zeroTop?: boolean }> = ({
-  children,
-  colors,
-  zeroTop,
-}) => (
-  <Text style={[s.sectionLabel, { color: colors.textMuted }, zeroTop && s.sectionLabelZero]}>
-    {children}
-  </Text>
+const SectionLabel: React.FC<{ children: string; zeroTop?: boolean }> = ({ children, zeroTop }) => (
+  <SharedSectionLabel title={children} style={[s.sectionLabel, zeroTop && s.sectionLabelZero]} />
 );
 
 /* ─── Day chip (`.day-chip`) ─── */
-
-const DayChip: React.FC<{ date: Date; active: boolean; onPress: () => void; colors: ThemeColors }> = ({
-  date,
-  active,
-  onPress,
-  colors,
-}) => (
-  <Pressable
-    onPress={onPress}
-    style={[
-      s.dayChip,
-      {
-        backgroundColor: active ? colors.primarySolid : colors.surface,
-        borderColor: active ? colors.primarySolid : colors.cardBorder,
-      },
-    ]}
-  >
-    <Text style={[s.dcD, { color: active ? 'rgba(255,255,255,0.7)' : colors.textMuted }]}>
-      {date.toLocaleDateString('en-IN', { weekday: 'short' }).toUpperCase()}
-    </Text>
-    <Text style={[s.dcN, { color: active ? '#FFFFFF' : colors.text }]}>{date.getDate()}</Text>
-  </Pressable>
-);
 
 /* ─── Book pill (`.class-book-btn`) ─── */
 
@@ -214,22 +179,26 @@ const BookPill: React.FC<{
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
         onPress?.();
       }}
+      // Visual pill stays compact; hitSlop brings the target to 44pt.
+      hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(disabled), busy: Boolean(loading) }}
       style={[
         animStyle,
         s.bookBtn,
         { backgroundColor },
       ]}
     >
+      {/* Spinner sits beside the label so the pill keeps its width. */}
       {loading ? (
-        <ActivityIndicator size="small" color={textColor} />
-      ) : (
-        <>
-          {settled ? <Ionicons name="checkmark" size={12} color={textColor} /> : null}
-          <Text style={[s.bookBtnText, { color: textColor }]} numberOfLines={1}>
-            {label}
-          </Text>
-        </>
-      )}
+        <ActivityIndicator size="small" color={textColor} style={s.bookSpinner} />
+      ) : settled ? (
+        <Ionicons name="checkmark" size={ICON.xs - 1} color={textColor} />
+      ) : null}
+      <Text style={[s.bookBtnText, { color: textColor }]} numberOfLines={1}>
+        {label}
+      </Text>
     </AnimatedPressable>
   );
 };
@@ -308,7 +277,7 @@ const ScheduleCard: React.FC<{
         </View>
 
         <BookPill
-          label={pending ? '…' : label}
+          label={pending ? (variant === 'waitlist' ? 'Joining' : 'Booking') : label}
           variant={variant}
           loading={pending}
           onPress={onPress}
@@ -325,7 +294,7 @@ type ConfirmTarget = { schedule: ClassSchedule; mode: 'book' | 'waitlist' };
 
 export const ClassesScreen: React.FC = () => {
   const nav = useNavigation<NativeStackNavigationProp<ClassesStackParams>>();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('tab');
   const colors = useThemeColors();
 
   const [schedules, setSchedules] = useState<ClassSchedule[]>([]);
@@ -347,7 +316,7 @@ export const ClassesScreen: React.FC = () => {
         setSelectedDate(new Date(data[0].startTime).toDateString());
       }
     }
-    catch (err: unknown) { setError(err instanceof Error ? err.message : 'Failed to load classes'); }
+    catch (err: unknown) { setError(userMessage(err, 'The timetable didn’t load. Check your connection and try again.')); }
   }, [selectedDate]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
@@ -362,15 +331,19 @@ export const ClassesScreen: React.FC = () => {
 
   const confirmBookClass = async () => {
     if (!confirmTarget) return;
+    if (pendingId) return; // no double submit
     const { schedule } = confirmTarget;
-    setConfirmTarget(null);
+    // The sheet stays open, showing its loading state, until the booking lands.
     setPendingId(schedule.id);
     try {
       await bookClass(schedule.id);
+      setConfirmTarget(null);
       await load();
       setShowSuccess(true);
     }
-    catch (err: unknown) { Alert.alert('Error', err instanceof Error ? err.message : 'Booking failed'); }
+    catch (err: unknown) {
+      Alert.alert('Not booked', userMessage(err, 'Couldn’t reach the gym. Your spot wasn’t reserved — try again.'));
+    }
     finally { setPendingId(null); }
   };
 
@@ -383,7 +356,9 @@ export const ClassesScreen: React.FC = () => {
       await load();
       setShowSuccess(true);
     }
-    catch (err: unknown) { Alert.alert('Error', err instanceof Error ? err.message : 'Could not join the waitlist'); }
+    catch (err: unknown) {
+      Alert.alert('Not added to the waitlist', userMessage(err, 'Couldn’t reach the gym. Try joining the waitlist again.'));
+    }
     finally { setPendingId(null); }
   }, [load]);
 
@@ -406,7 +381,12 @@ export const ClassesScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         <NavBar colors={colors} onBookingsPress={() => nav.navigate('MyBookings')} />
-        <LoadingSpinner fullScreen />
+        <Skeleton style={s.skeletonDays}>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <SkeletonBlock key={i} width={46} height={58} radius={RADIUS.md} />
+          ))}
+        </Skeleton>
+        <SkeletonCards count={4} height={84} style={s.skeletonCards} />
       </AnimatedScreen>
     );
   }
@@ -421,22 +401,23 @@ export const ClassesScreen: React.FC = () => {
 
       <ScrollView
         style={s.root}
-        contentContainerStyle={[s.content, { paddingBottom: insets.bottom + GUTTER }]}
+        contentContainerStyle={[s.content, { paddingBottom: bottomSpace }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
         showsVerticalScrollIndicator={false}
       >
         {/* ── Day Picker Ribbon (`.day-picker`) ── */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.dayPickerContent}>
-          {uniqueDates.map((d, i) => (
-            <DayChip
-              key={i}
-              date={d}
-              active={d.toDateString() === selectedDate}
-              onPress={() => setSelectedDate(d.toDateString())}
-              colors={colors}
-            />
-          ))}
-        </ScrollView>
+        <DayTabs
+          activeStyle="solid"
+          activeIndex={Math.max(0, uniqueDates.findIndex((d) => d.toDateString() === selectedDate))}
+          onSelect={(i) => setSelectedDate(uniqueDates[i].toDateString())}
+          tabs={uniqueDates.map((d) => ({
+            key: d.toDateString(),
+            day: d.toLocaleDateString('en-IN', { weekday: 'short' }),
+            caption: String(d.getDate()),
+            accessibilityLabel: d.toLocaleDateString('en-IN', { weekday: 'long', month: 'long', day: 'numeric' }),
+          }))}
+        />
+        <View style={s.dayGap} />
 
         {/* Error state */}
         {error ? (
@@ -456,7 +437,7 @@ export const ClassesScreen: React.FC = () => {
                 subtitle="Your gym hasn’t put any classes on the timetable. Ask at the front desk what’s coming up."
               />
             ) : null}
-            {schedules.length > 0 ? <SectionLabel colors={colors} zeroTop>{formatSectionDate(selectedDate)}</SectionLabel> : null}
+            {schedules.length > 0 ? <SectionLabel zeroTop>{formatSectionDate(selectedDate)}</SectionLabel> : null}
             {schedules.length === 0 ? null : filteredSchedules.length === 0 ? (
               <EmptyState
                 icon="calendar-outline"
@@ -495,7 +476,9 @@ export const ClassesScreen: React.FC = () => {
         cancelLabel="Cancel"
         loading={!!pendingId}
         onConfirm={confirmBookClass}
-        onCancel={() => setConfirmTarget(null)}
+        onCancel={() => {
+          if (!pendingId) setConfirmTarget(null);
+        }}
       />
     </AnimatedScreen>
   );
@@ -505,66 +488,42 @@ export const ClassesScreen: React.FC = () => {
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  // .scroll { padding: 0 18px 18px }
   content: { paddingHorizontal: GUTTER },
+  skeletonDays: { flexDirection: 'row', gap: SPACING.sm, paddingHorizontal: GUTTER, paddingTop: SPACING.xs, paddingBottom: SPACING.md },
+  skeletonCards: { paddingHorizontal: GUTTER },
 
-  // .day-picker { gap:8px; padding:4px 2px 16px }
-  dayPickerContent: { gap: 8, paddingTop: 4, paddingHorizontal: 2, paddingBottom: 16 },
-  // .day-chip { width:46px; padding:10px 0; border-radius:16px; border:1px }
-  dayChip: {
-    width: 46,
-    flexShrink: 0,
-    paddingVertical: 10,
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
-    borderWidth: 1,
-  },
-  dcD: { fontSize: 9.5, fontFamily: FONTS.bodyBold }, // .dc-d
-  dcN: { fontSize: 14, fontFamily: FONTS.bodyExtra, marginTop: 3 }, // .dc-n
+  dayGap: { height: SPACING.sm },
 
-  // .section-label { font-size:10.5; weight:700; letter-spacing:.08em; margin:14px 2px 10px }
-  sectionLabel: {
-    fontSize: 10.5,
-    fontFamily: FONTS.bodyBold,
-    letterSpacing: 0.84,
-    textTransform: 'uppercase',
-    marginTop: 14,
-    marginBottom: 10,
-    marginHorizontal: 2,
-  },
+  sectionLabel: { marginTop: SPACING.md - 2, marginBottom: SPACING.sm + 2, marginHorizontal: 2 },
   sectionLabelZero: { marginTop: 0 },
 
-  // .class-card { gap:12px; padding:15px; margin-bottom:10px; align-items:center }
   card: { marginBottom: ROW_GAP },
-  cardInner: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 15 },
+  cardInner: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md - 4, padding: SPACING.md },
 
-  // .class-time-block { width:52px }
   timeBlock: { width: 52, alignItems: 'center', flexShrink: 0 },
-  ctH: { fontSize: 15, fontFamily: FONTS.bodyExtra }, // .ct-h { weight:800 }
-  ctM: { fontSize: 9.5, marginTop: 2, fontFamily: FONTS.body }, // .ct-m
+  ctH: { ...TYPOGRAPHY.cardTitle, fontFamily: TYPOGRAPHY.sheetTitle.fontFamily },
+  ctM: { ...TYPOGRAPHY.micro, marginTop: 2 },
 
-  // .class-info { flex:1; min-width:0 }
   infoBlock: { flex: 1 },
-  className: { fontSize: 13.5, fontFamily: FONTS.bodyBold }, // .class-name { weight:700 }
-  trainerText: { fontSize: 11, marginTop: 2, fontFamily: FONTS.body }, // .class-trainer
+  className: TYPOGRAPHY.cardTitle,
+  trainerText: { ...TYPOGRAPHY.caption, marginTop: 2 },
 
-  // .class-cap-row { gap:6px; margin-top:7px }
-  capRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 7 },
-  capBar: { flex: 1, height: 4, borderRadius: 4, overflow: 'hidden' }, // .class-cap-bar
-  capFill: { height: '100%', borderRadius: 4 }, // .class-cap-fill
-  capLabel: { fontSize: 9.5, flexShrink: 0, fontFamily: FONTS.body }, // .class-cap-label
+  capRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs + 2, marginTop: SPACING.sm },
+  capBar: { flex: 1, height: 4, borderRadius: RADIUS.full, overflow: 'hidden' },
+  capFill: { height: '100%', borderRadius: RADIUS.full },
+  capLabel: { ...TYPOGRAPHY.micro, flexShrink: 0 },
 
-  // .class-book-btn { padding:9px 14px; radius:100; font 11/700 }
   bookBtn: {
     flexShrink: 0,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    height: 32,
+    paddingHorizontal: SPACING.md - 2,
     borderRadius: RADIUS.full,
-    minWidth: 64,
+    minWidth: 76,
     flexDirection: 'row',
-    gap: 4,
+    gap: SPACING.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bookBtnText: { fontSize: 11, fontFamily: FONTS.bodyBold },
+  bookSpinner: { transform: [{ scale: 0.75 }] },
+  bookBtnText: TYPOGRAPHY.captionStrong,
 });

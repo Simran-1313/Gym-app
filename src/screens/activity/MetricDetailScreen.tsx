@@ -1,28 +1,28 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, Pressable, LayoutChangeEvent } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 
 import { getActivityAnalytics } from '../../services/activity.service';
 import { AnalyticsDataPoint } from '../../types';
-import { FONTS, RADIUS, metricTint } from '../../config/theme';
+import { FONTS, ICON, RADIUS, SPACING, TYPOGRAPHY, metricTint } from '../../config/theme';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { InlineNotice } from '../../components/ui/InlineNotice';
+import { SectionLabel } from '../../components/ui/SectionLabel';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { Skeleton, SkeletonBlock } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
 import { AppleBarChart } from '../../components/ui/AppleBarChart';
 import { RootStackParams } from '../../navigation/AppNavigator';
 
 type Metric = 'CALORIES' | 'DURATION' | 'WATER';
 type Period = 'HOURLY' | 'DAILY' | 'MONTHLY';
-
-/** `.scroll{ padding:0 18px 18px }` */
-const GUTTER = 18;
 
 /**
  * Prototype's D/W/M/Y segmented control has no real yearly granularity in
@@ -84,7 +84,7 @@ const formatHeadline = (metric: Metric, total: number, unit: string): string => 
 type MetricDetailRoute = RouteProp<RootStackParams, 'MetricDetail'>;
 
 export const MetricDetailScreen: React.FC = () => {
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const colors = useThemeColors();
   const { params } = useRoute<MetricDetailRoute>();
@@ -98,31 +98,14 @@ export const MetricDetailScreen: React.FC = () => {
   const [weeklyPoints, setWeeklyPoints] = useState<AnalyticsDataPoint[]>([]);
   const [weeklyUnit, setWeeklyUnit] = useState('');
   const [loading, setLoading] = useState(true);
-
-  const [segWidth, setSegWidth] = useState(0);
-  const pillX = useSharedValue(0);
-  const activeIndex = SEGMENTS.findIndex((s) => s.key === period);
-
-  useEffect(() => {
-    if (segWidth > 0) {
-      pillX.value = withTiming((segWidth / SEGMENTS.length) * activeIndex, { duration: 220 });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex, segWidth]);
-
-  const pillStyle = useAnimatedStyle(
-    () => ({
-      transform: [{ translateX: pillX.value }],
-      width: segWidth / SEGMENTS.length,
-    }),
-    [segWidth],
-  );
-
-  const onSegmentedLayout = (e: LayoutChangeEvent) => setSegWidth(e.nativeEvent.layout.width);
+  // Failures are shown, not swallowed: a zero headline would look like real data.
+  const [chartError, setChartError] = useState(false);
+  const [weeklyError, setWeeklyError] = useState(false);
 
   // Chart + headline number always come from the same call, for the currently
   // selected segment — never mixed with a different source.
   const loadChart = useCallback(async (p: Period) => {
+    setChartError(false);
     try {
       const res = await getActivityAnalytics(metric, p);
       setChartPoints(res.points);
@@ -130,6 +113,7 @@ export const MetricDetailScreen: React.FC = () => {
     } catch (err) {
       console.log('[MetricDetailScreen] chart load error:', err);
       setChartPoints([]);
+      setChartError(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metric]);
@@ -137,6 +121,7 @@ export const MetricDetailScreen: React.FC = () => {
   // The "7-day overview" strip is always week-scoped (DAILY), independent of
   // whichever segment the chart above is currently showing.
   const loadWeekly = useCallback(async () => {
+    setWeeklyError(false);
     try {
       const res = await getActivityAnalytics(metric, 'DAILY');
       setWeeklyPoints(res.points);
@@ -144,13 +129,19 @@ export const MetricDetailScreen: React.FC = () => {
     } catch (err) {
       console.log('[MetricDetailScreen] weekly load error:', err);
       setWeeklyPoints([]);
+      setWeeklyError(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metric]);
 
-  useEffect(() => {
+  const loadAll = useCallback(() => {
     setLoading(true);
-    Promise.all([loadChart(period), loadWeekly()]).finally(() => setLoading(false));
+    return Promise.all([loadChart(period), loadWeekly()]).finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadChart, loadWeekly, period]);
+
+  useEffect(() => {
+    loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metric]);
 
@@ -165,17 +156,37 @@ export const MetricDetailScreen: React.FC = () => {
     navigation.setParams({ metric: m });
   };
 
-  const handleSegmentSelect = (p: Period) => {
-    if (p === period) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setPeriod(p);
-  };
-
-  if (loading && chartPoints.length === 0) {
+  if (loading && chartPoints.length === 0 && !chartError) {
     return (
       <AnimatedScreen>
         <ScreenHeader title={METRIC_TITLES[metric]} onBack={onBack} />
-        <LoadingSpinner fullScreen />
+        {/* Tabs, headline, segment, chart, summary — the page's own shape. */}
+        <Skeleton style={[styles.content, styles.skeleton]}>
+          <SkeletonBlock height={44} radius={RADIUS.full} />
+          <SkeletonBlock width="50%" height={34} />
+          <SkeletonBlock height={44} radius={RADIUS.md} />
+          <SkeletonBlock height={220} radius={RADIUS.lg} />
+          <SkeletonBlock height={72} radius={RADIUS.lg} />
+        </Skeleton>
+      </AnimatedScreen>
+    );
+  }
+
+  // Both requests failed: nothing on this page would be real.
+  if (!loading && chartError && weeklyError) {
+    return (
+      <AnimatedScreen>
+        <ScreenHeader title={METRIC_TITLES[metric]} onBack={onBack} />
+        <View style={styles.stateWrap}>
+          <EmptyState
+            icon="cloud-offline-outline"
+            tone="error"
+            title={`Couldn’t load your ${METRIC_TITLES[metric].toLowerCase()}`}
+            subtitle="Your logged activity is safe. We just couldn’t reach the server to chart it."
+            actionLabel="Try Again"
+            onAction={loadAll}
+          />
+        </View>
       </AnimatedScreen>
     );
   }
@@ -200,7 +211,7 @@ export const MetricDetailScreen: React.FC = () => {
         style={styles.root}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: 12, paddingBottom: insets.bottom + GUTTER },
+          { paddingTop: SPACING.md, paddingBottom: bottomSpace },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -208,7 +219,7 @@ export const MetricDetailScreen: React.FC = () => {
             Prototype's source-tag ("via Apple Health") is dropped entirely:
             this app has no wearable/HealthKit integration, so there is no
             real data source to attribute the number to. */}
-        <View style={styles.metricTabs}>
+        <View style={styles.metricTabs} accessibilityRole="tablist">
           {METRIC_TABS.map((t) => {
             const active = t.key === metric;
             const tint = metricTint(colors, t.key);
@@ -218,6 +229,7 @@ export const MetricDetailScreen: React.FC = () => {
                 onPress={() => handleMetricSelect(t.key)}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
+                accessibilityLabel={t.label}
                 style={({ pressed }) => [
                   styles.metricTab,
                   {
@@ -226,7 +238,7 @@ export const MetricDetailScreen: React.FC = () => {
                   },
                 ]}
               >
-                <Ionicons name={t.icon} size={15} color={active ? tint : colors.textMuted} />
+                <Ionicons name={t.icon} size={ICON.sm} color={active ? tint : colors.textMuted} />
                 <Text
                   style={[styles.metricTabText, { color: active ? colors.text : colors.textSecondary }]}
                   numberOfLines={1}
@@ -239,42 +251,19 @@ export const MetricDetailScreen: React.FC = () => {
         </View>
 
         <View style={styles.headlineBlock}>
-          <Text style={[styles.metricNum, { color: colors.text }]}>{headlineText}</Text>
+          <Text style={[styles.metricNum, { color: colors.text }]}>{chartError ? '—' : headlineText}</Text>
           <Text style={[styles.metricContext, { color: colors.textMuted }]}>
             {PERIOD_CONTEXT[period]}
           </Text>
         </View>
 
-        {/* `.segmented{ background:surface-2; border-radius:12; padding:4 }` */}
-        <View
-          onLayout={onSegmentedLayout}
-          style={[styles.segmented, { backgroundColor: colors.inset }]}
-        >
-          {segWidth > 0 && (
-            <Animated.View
-              style={[styles.segPill, pillStyle, { backgroundColor: colors.surface }]}
-            />
-          )}
-          {SEGMENTS.map((seg) => {
-            const active = seg.key === period;
-            return (
-              <Pressable
-                key={seg.key}
-                style={styles.seg}
-                onPress={() => handleSegmentSelect(seg.key)}
-              >
-                <Text
-                  style={[
-                    styles.segText,
-                    { color: active ? colors.text : colors.textMuted },
-                  ]}
-                >
-                  {seg.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedControl
+          segments={SEGMENTS}
+          value={period}
+          onChange={setPeriod}
+          accessibilityLabel="Chart period"
+          style={styles.segmented}
+        />
 
         {/* `.chart-card{ padding:18px 16px 12px; margin:16px 0 }` — reuses the
             same bar chart the Activity dashboard's ANALYTICS card uses, so
@@ -286,16 +275,38 @@ export const MetricDetailScreen: React.FC = () => {
             against, and fabricating a second line would violate "preserve
             real data end to end". */}
         <GlassCard style={styles.chartCard} innerStyle={styles.chartCardInner}>
-          <AppleBarChart metricType={metric} viewMode="DAILY" customData={chartPoints} />
+          {chartError ? (
+            <View style={styles.chartError}>
+              <InlineNotice
+                tone="error"
+                message="Couldn’t load this chart. Your activity is still saved."
+                actionLabel="Retry"
+                onAction={() => loadChart(period)}
+              />
+            </View>
+          ) : (
+            // The chart only knows week vs month axes; Day and Week both use its daily axis.
+            <AppleBarChart
+              metricType={metric}
+              viewMode={period === 'MONTHLY' ? 'MONTHLY' : 'DAILY'}
+              customData={chartPoints}
+            />
+          )}
         </GlassCard>
 
         {/* `.section-row{ margin:24px 2px 12px }`, overridden to 6px top here
             since the chart card above it already carries a 16px margin. */}
-        <View style={styles.sectionRow}>
-          <Text style={[styles.sectionRowTitle, { color: colors.text }]}>7-day overview</Text>
-        </View>
+        <SectionLabel title="7-day overview" variant="heading" style={styles.sectionRow} />
 
         {/* `.summary-strip{ display:grid; grid-template-columns:1fr 1fr 1fr; padding:16px 0 }` */}
+        {weeklyError ? (
+          <InlineNotice
+            tone="error"
+            message="Couldn’t load the 7-day overview."
+            actionLabel="Retry"
+            onAction={loadWeekly}
+          />
+        ) : (
         <GlassCard style={styles.summaryCard} innerStyle={styles.summaryInner}>
           <View style={styles.summaryItem}>
             <Text style={[styles.summaryValue, { color: colors.text }]}>
@@ -316,6 +327,7 @@ export const MetricDetailScreen: React.FC = () => {
             <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>Least active</Text>
           </View>
         </GlassCard>
+        )}
 
         {/* `.about-block{ font-size:12.5px; line-height:1.65; padding:16px 2px 24px }` */}
         <Text style={[styles.aboutBlock, { color: colors.textMuted }]}>
@@ -331,99 +343,52 @@ export const MetricDetailScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingHorizontal: GUTTER },
+  content: { paddingHorizontal: SPACING.gutter },
+  skeleton: { paddingTop: SPACING.md, gap: SPACING.md },
+  stateWrap: { flex: 1, justifyContent: 'center', paddingHorizontal: SPACING.gutter },
 
-  metricTabs: { flexDirection: 'row', gap: 8 },
+  metricTabs: { flexDirection: 'row', gap: SPACING.sm },
   metricTab: {
     flex: 1,
-    height: 40,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: SPACING.xs + 2,
     borderRadius: RADIUS.full,
     borderWidth: 1,
   },
-  metricTabText: { fontFamily: FONTS.bodySemi, fontSize: 13 },
+  metricTabText: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi },
 
-  headlineBlock: { marginTop: 20, marginHorizontal: 2, marginBottom: 4 },
-  metricNum: {
-    fontSize: 36,
-    fontFamily: FONTS.displayExtra,
-    fontVariant: ['tabular-nums'],
-  },
-  metricContext: {
-    fontSize: 12.5,
-    fontFamily: FONTS.bodyMedium,
-    marginTop: 6,
-  },
+  headlineBlock: { marginTop: SPACING.lg, marginHorizontal: 2, marginBottom: SPACING.xs },
+  metricNum: { ...TYPOGRAPHY.hero, fontFamily: FONTS.displayBold, fontVariant: ['tabular-nums'] },
+  metricContext: { ...TYPOGRAPHY.label, marginTop: SPACING.xs + 2 },
 
-  segmented: {
-    position: 'relative',
-    flexDirection: 'row',
-    borderRadius: 12,
-    padding: 4,
-    marginTop: 16,
-    marginBottom: 4,
-  },
-  segPill: {
-    position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 0,
-    borderRadius: 9,
-  },
-  seg: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderRadius: 9,
-    zIndex: 1,
-  },
-  segText: {
-    fontSize: 12.5,
-    fontFamily: FONTS.bodySemi,
-  },
+  segmented: { marginTop: SPACING.md, marginBottom: SPACING.xs },
 
-  chartCard: { marginVertical: 16 },
-  chartCardInner: { paddingTop: 18, paddingHorizontal: 16, paddingBottom: 12 },
+  chartCard: { marginVertical: SPACING.md },
+  chartCardInner: { paddingTop: 18, paddingHorizontal: SPACING.md, paddingBottom: SPACING.sm + 4 },
+  chartError: { minHeight: 160, justifyContent: 'center' },
 
-  sectionRow: {
-    marginTop: 6,
-    marginHorizontal: 2,
-    marginBottom: 12,
-  },
-  sectionRowTitle: {
-    fontSize: 14,
-    fontFamily: FONTS.bodyBold,
-  },
+  sectionRow: { marginTop: SPACING.xs + 2, marginHorizontal: 2, marginBottom: SPACING.sm + 4 },
 
   summaryCard: { marginBottom: 0 },
   summaryInner: {
     flexDirection: 'row',
-    paddingVertical: 16,
+    paddingVertical: SPACING.md,
     paddingHorizontal: 0,
   },
   summaryItem: { flex: 1, alignItems: 'center' },
   summaryDivider: { borderLeftWidth: StyleSheet.hairlineWidth * 1.5 },
-  summaryValue: {
-    fontSize: 16,
-    fontFamily: FONTS.bodyBold,
-  },
-  summaryLabel: {
-    fontSize: 10.5,
-    fontFamily: FONTS.bodyMedium,
-    marginTop: 3,
-  },
+  summaryValue: { ...TYPOGRAPHY.sectionTitle, fontVariant: ['tabular-nums'] },
+  summaryLabel: { ...TYPOGRAPHY.caption, fontFamily: FONTS.bodyMedium, marginTop: 2 },
 
   aboutBlock: {
-    fontSize: 12.5,
-    lineHeight: 20.6,
-    paddingTop: 16,
+    ...TYPOGRAPHY.bodySm,
+    lineHeight: 20,
+    paddingTop: SPACING.md,
     paddingHorizontal: 2,
-    paddingBottom: 24,
+    paddingBottom: SPACING.lg,
   },
-  aboutBold: {
-    fontFamily: FONTS.bodyBold,
-  },
+  aboutBold: { fontFamily: FONTS.bodyBold },
 });

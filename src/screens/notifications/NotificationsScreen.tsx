@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -8,7 +9,6 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommonActions, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
@@ -19,20 +19,22 @@ import {
   markNotificationRead,
 } from '../../services/member.service';
 import { AppNotification } from '../../types';
-import { FONTS, RADIUS } from '../../config/theme';
+import { ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import type { ThemeColors } from '../../config/theme';
 import { RootStackParams } from '../../navigation/AppNavigator';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { SkeletonRows } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { StaggerItem } from '../../components/ui/StaggerItem';
 import { useThemeColors } from '../../hooks/useThemeColors';
 
-/** `.scroll { padding: 0 18px 18px }` */
-const GUTTER = 18;
-/** `rgba(45,212,200,0.14)` / `rgba(245,168,60,0.14)` — alpha suffix for a themed icon-tile tint (matches CheckInsScreen's TEAL_WASH). */
+const GUTTER = SPACING.gutter;
+/** Alpha suffix for a themed icon-tile tint. */
 const TINT_WASH = '24';
 const PAGE_SIZE = 20;
 
@@ -88,7 +90,8 @@ const NotificationCard: React.FC<{ item: AppNotification; index: number; onPress
       <GlassCard
         style={[styles.card, isUnread && { borderColor: `${colors.primary}40` }]}
         innerStyle={styles.cardInner}
-      >        {/* `.notif-icon` — tinted background only while unread; read rows fall
+      >
+        {/* `.notif-icon` — tinted background only while unread; read rows fall
             back to the neutral recessed tile background. */}
         <View
           style={[
@@ -96,7 +99,7 @@ const NotificationCard: React.FC<{ item: AppNotification; index: number; onPress
             { backgroundColor: isUnread ? `${typeColor}${TINT_WASH}` : colors.inset },
           ]}
         >
-          <Ionicons name={icon} size={16} color={isUnread ? typeColor : colors.text} />
+          <Ionicons name={icon} size={ICON.sm} color={isUnread ? typeColor : colors.text} />
         </View>
 
         <View style={styles.details}>
@@ -119,7 +122,7 @@ const NotificationCard: React.FC<{ item: AppNotification; index: number; onPress
 };
 
 export const NotificationsScreen: React.FC = () => {
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const colors = useThemeColors();
   const onBack = navigation.canGoBack() ? () => navigation.goBack() : undefined;
@@ -142,7 +145,7 @@ export const NotificationsScreen: React.FC = () => {
       setPage(1);
       setHasMore(data.meta.hasNext);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load notifications');
+      setError(userMessage(err, 'Your notifications didn’t load. Check your connection and try again.'));
     }
   }, []);
 
@@ -177,7 +180,11 @@ export const NotificationsScreen: React.FC = () => {
     if (!n.readAt) {
       setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x)));
       setUnreadCount((c) => Math.max(0, c - 1));
-      markNotificationRead(n.id).catch(() => {});
+      // Optimistic; if the server didn't take it, put the row back to unread.
+      markNotificationRead(n.id).catch(() => {
+        setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, readAt: n.readAt } : x)));
+        setUnreadCount((c) => c + 1);
+      });
     }
     const type = n.data?.type ?? '';
     if (type.startsWith('FREEZE_')) navigation.navigate('Membership');
@@ -186,9 +193,15 @@ export const NotificationsScreen: React.FC = () => {
 
   const markAll = () => {
     const now = new Date().toISOString();
+    const before = notifications;
+    const beforeCount = unreadCount;
     setNotifications((prev) => prev.map((x) => (x.readAt ? x : { ...x, readAt: now })));
     setUnreadCount(0);
-    markAllNotificationsRead().catch(() => {});
+    markAllNotificationsRead().catch((err) => {
+      setNotifications(before);
+      setUnreadCount(beforeCount);
+      Alert.alert('Not marked as read', userMessage(err, 'Couldn’t reach the server. Your notifications are unchanged — try again.'));
+    });
   };
 
   const header = (
@@ -197,7 +210,12 @@ export const NotificationsScreen: React.FC = () => {
       onBack={onBack}
       right={
         unreadCount > 0 ? (
-          <Pressable onPress={markAll} hitSlop={8} accessibilityRole="button" accessibilityLabel="Mark all as read">
+          <Pressable
+            onPress={markAll}
+            accessibilityRole="button"
+            accessibilityLabel="Mark all as read"
+            style={({ pressed }) => [styles.markAllBtn, pressed && { opacity: 0.6 }]}
+          >
             <Text style={[styles.markAll, { color: colors.primary }]}>Mark all read</Text>
           </Pressable>
         ) : undefined
@@ -209,7 +227,7 @@ export const NotificationsScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         {header}
-        <LoadingSpinner fullScreen />
+        <SkeletonRows count={6} style={styles.skeleton} />
       </AnimatedScreen>
     );
   }
@@ -218,7 +236,7 @@ export const NotificationsScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         {header}
-        <View style={{ flex: 1, paddingTop: 12, paddingHorizontal: GUTTER }}>
+        <View style={styles.errorWrap}>
           <EmptyState
             icon="warning-outline"
             title="Couldn’t load notifications"
@@ -241,7 +259,7 @@ export const NotificationsScreen: React.FC = () => {
         style={styles.root}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: 8, paddingBottom: insets.bottom + GUTTER + 10 },
+          { paddingTop: SPACING.sm, paddingBottom: bottomSpace },
         ]}
         data={notifications}
         keyExtractor={(item) => item.id}
@@ -255,7 +273,7 @@ export const NotificationsScreen: React.FC = () => {
         ListEmptyComponent={
           <EmptyState
             icon="notifications-off-outline"
-            title="All caught up!"
+            title="All caught up"
             subtitle="Gym announcements, class updates and replies about your membership will show up here."
           />
         }
@@ -268,50 +286,35 @@ export const NotificationsScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  markAll: { fontSize: 13, fontFamily: FONTS.bodySemi },
+  markAllBtn: { minHeight: 44, justifyContent: 'center' },
+  markAll: TYPOGRAPHY.captionStrong,
   root: { flex: 1 },
   content: { paddingHorizontal: GUTTER },
+  skeleton: { paddingHorizontal: GUTTER, paddingTop: SPACING.sm },
+  errorWrap: { flex: 1, paddingTop: SPACING.sm, paddingHorizontal: GUTTER },
 
-  /* `.notif-row-full { margin-bottom:9px }` */
-  card: { marginBottom: 9 },
-  /* `.notif-row-full { gap:12px; padding:14px 15px }` — GlassCard always pads
-     its children in an inner View, so the row's own layout and padding must
-     go on innerStyle, never style, or the row collapses to content width. */
+  card: { marginBottom: SPACING.sm },
+  /* GlassCard always pads its children in an inner View, so the row's own
+     layout and padding must go on innerStyle, never style. */
   cardInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 15,
+    gap: SPACING.md - 4,
+    paddingVertical: SPACING.md - 2,
+    paddingHorizontal: SPACING.md,
   },
 
-  /* `.notif-icon { width:38; height:38; border-radius:11 }` */
   iconBox: {
     width: 38,
     height: 38,
-    borderRadius: 11,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   details: { flex: 1, minWidth: 0 },
-  /* `.notif-title { font-size:12.5px; font-weight:600 }` */
-  title: {
-    fontSize: 12.5,
-    fontFamily: FONTS.bodySemi,
-  },
-  /* `.notif-sub { font-size:11.5px; margin-top:2; line-height:1.4 }` */
-  body: {
-    fontSize: 11.5,
-    lineHeight: 16,
-    marginTop: 2,
-  },
-  /* `.notif-time { font-size:10px }` */
-  time: {
-    fontSize: 10,
-    fontFamily: FONTS.bodyMedium,
-    flexShrink: 0,
-  },
-  /* `.notif-unread-dot { position:absolute; top:16; right:14; width:7; height:7 }` */
+  title: TYPOGRAPHY.cardTitle,
+  body: { ...TYPOGRAPHY.bodySm, marginTop: 2 },
+  time: { ...TYPOGRAPHY.micro, flexShrink: 0 },
   unreadDot: {
     position: 'absolute',
     top: 16,

@@ -8,10 +8,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  Pressable,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -19,7 +20,9 @@ import { useNavigation } from '@react-navigation/native';
 import { streamAiCoachMessage, sendAiCoachMessage, ChatMessage } from '../../services/aiCoach.service';
 import { useAuth } from '../../context/AuthContext';
 import { readCache, removeCache, writeCache } from '../../utils/localCache';
-import { COMPOSER, FONTS, RADIUS } from '../../config/theme';
+import { COMPOSER, FONTS, ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { userMessage } from '../../utils/userMessage';
+import { IconButton } from '../../components/ui/IconButton';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
@@ -52,6 +55,8 @@ interface LocalMessage {
   content: string;
   streaming?: boolean;
   error?: boolean;
+  /** On a failed reply: the question it answered, so Retry can ask again. */
+  prompt?: string;
 }
 
 const SUGGESTIONS = [
@@ -97,8 +102,14 @@ const parseSaved = (raw: unknown): LocalMessage[] =>
 
 const BlinkCursor: React.FC<{ color: string }> = ({ color }) => {
   const opacity = useRef(new Animated.Value(1)).current;
+  // Reduce Motion: a steady caret instead of a blinking one.
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reduceMotion) {
+      opacity.setValue(1);
+      return undefined;
+    }
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 0, duration: 450, useNativeDriver: true }),
@@ -107,7 +118,7 @@ const BlinkCursor: React.FC<{ color: string }> = ({ color }) => {
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, reduceMotion]);
 
   // .ai-cursor { width:2px; height:12px; margin-left:2px }
   return <Animated.View style={[styles.aiCursor, { backgroundColor: color, opacity }]} />;
@@ -260,7 +271,13 @@ export const AiCoachScreen: React.FC = () => {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: err.message ?? 'Could not get a response. Try again.', streaming: false, error: true }
+              ? {
+                  ...m,
+                  content: userMessage(err, 'FitCoach couldn’t answer just now. Your question is kept — try again.'),
+                  streaming: false,
+                  error: true,
+                  prompt: userText,
+                }
               : m,
           ),
         );
@@ -271,6 +288,26 @@ export const AiCoachScreen: React.FC = () => {
       }
     },
     [scrollToBottom],
+  );
+
+  // Ask a failed question again: drop the error reply and re-run it with the
+  // same history it originally had.
+  const retryReply = useCallback(
+    (failed: LocalMessage) => {
+      if (busy || !failed.prompt) return;
+      const prompt = failed.prompt;
+      setBusy(true);
+      setMessages((prev) => {
+        const at = prev.findIndex((m) => m.id === failed.id);
+        if (at < 0) return prev;
+        const without = prev.filter((m) => m.id !== failed.id);
+        // History = everything before the user question this replied to.
+        const history = without.slice(0, Math.max(0, at - 1));
+        setTimeout(() => startAi(prompt, history), 0);
+        return without;
+      });
+    },
+    [busy, startAi],
   );
 
   // Cleanup on unmount
@@ -298,7 +335,7 @@ export const AiCoachScreen: React.FC = () => {
             {(() => {
               const baseStyle = [
                 styles.bubbleText,
-                { color: isUser ? '#FFFFFF' : colors.text },
+                { color: isUser ? colors.white : colors.text },
                 item.error && { color: colors.danger },
               ];
               const boldStyle = { fontFamily: FONTS.bodyBold };
@@ -331,6 +368,25 @@ export const AiCoachScreen: React.FC = () => {
         return <View style={[styles.msgRow, styles.msgRowUser]}>{bubble}</View>;
       }
 
+      const bubbleWithRetry =
+        item.error && item.prompt ? (
+          <View style={styles.errorCol}>
+            {bubble}
+            <Pressable
+              onPress={() => retryReply(item)}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Try asking again"
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="refresh" size={ICON.xs} color={colors.primary} />
+              <Text style={[styles.retryText, { color: colors.primary }]}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : (
+          bubble
+        );
+
       // .ai-msg-row { gap:10; max-width:88%; align-self:flex-start } — the
       // bubble sits directly alongside the avatar (not in an extra flexShrink
       // wrapper) so its own 78% max-width resolves against this row, not an
@@ -338,13 +394,13 @@ export const AiCoachScreen: React.FC = () => {
       return (
         <View style={[styles.msgRow, styles.msgRowAi]}>
           <View style={[styles.aiAvatarSm, { backgroundColor: `${colors.lavender}2E` }]}>
-            <Ionicons name="shield-checkmark-outline" size={13} color={colors.lavender} />
+            <Ionicons name="shield-checkmark-outline" size={ICON.xs} color={colors.lavender} />
           </View>
-          {bubble}
+          {bubbleWithRetry}
         </View>
       );
     },
-    [colors, streamingId],
+    [colors, streamingId, busy, retryReply],
   );
 
   const isEmpty = messages.length === 0;
@@ -356,15 +412,13 @@ export const AiCoachScreen: React.FC = () => {
         onBack={() => navigation.goBack()}
         right={
           isEmpty ? null : (
-            <TouchableOpacity
+            <IconButton
+              icon="trash-outline"
+              accessibilityLabel="Clear chat"
               onPress={clearChat}
               disabled={busy}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Clear chat"
-            >
-              <Ionicons name="trash-outline" size={20} color={busy ? colors.textMuted : colors.text} />
-            </TouchableOpacity>
+              color={busy ? colors.textMuted : colors.text}
+            />
           )
         }
       />
@@ -380,13 +434,13 @@ export const AiCoachScreen: React.FC = () => {
           contentContainerStyle={[
             styles.listContent,
             isEmpty && styles.listContentEmpty,
-            { paddingBottom: 12, paddingTop: 12 },
+            { paddingBottom: SPACING.md - 4, paddingTop: SPACING.md - 4 },
           ]}
           ListHeaderComponent={
             isEmpty ? (
               <View style={styles.emptyState}>
                 <View style={[styles.emptyIcon, { backgroundColor: `${colors.lavender}2E` }]}>
-                  <Ionicons name="shield-checkmark-outline" size={34} color={colors.lavender} />
+                  <Ionicons name="shield-checkmark-outline" size={ICON.xl + 6} color={colors.lavender} />
                 </View>
                 <Text style={[styles.emptyTitle, { color: colors.text }]}>FitCoach AI</Text>
                 <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
@@ -400,13 +454,19 @@ export const AiCoachScreen: React.FC = () => {
                   style={styles.suggestionRowOuter}
                 >
                   {SUGGESTIONS.map((s) => (
-                    <TouchableOpacity
+                    <Pressable
                       key={s}
-                      style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.overlayBorder }]}
+                      style={({ pressed }) => [
+                        styles.chip,
+                        { backgroundColor: colors.surface, borderColor: colors.overlayBorder },
+                        pressed && styles.pressed,
+                      ]}
                       onPress={() => send(s)}
+                      accessibilityRole="button"
+                      accessibilityHint="Asks FitCoach this question"
                     >
                       <Text style={[styles.chipText, { color: colors.text }]}>{s}</Text>
-                    </TouchableOpacity>
+                    </Pressable>
                   ))}
                 </ScrollView>
               </View>
@@ -421,7 +481,8 @@ export const AiCoachScreen: React.FC = () => {
             styles.inputBar,
             {
               borderTopColor: colors.surfaceBorder,
-              paddingBottom: insets.bottom + 14,
+              // Same composer inset rule as ChatRoom.
+              paddingBottom: Math.max(insets.bottom, SPACING.md - 2),
             },
           ]}
         >
@@ -440,12 +501,15 @@ export const AiCoachScreen: React.FC = () => {
             onSubmitEditing={() => send(input)}
             blurOnSubmit={false}
             editable={!busy}
+            accessibilityLabel="Ask FitCoach"
           />
 
           {/* Stop button while streaming, send button otherwise */}
           {busy ? (
-            <TouchableOpacity
-              style={[styles.sendBtn, { backgroundColor: colors.danger }]}
+            <Pressable
+              style={({ pressed }) => [styles.sendBtn, { backgroundColor: colors.danger }, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Stop answer"
               onPress={() => {
                 abortRef.current?.abort();
                 setStreamingId(null);
@@ -456,19 +520,23 @@ export const AiCoachScreen: React.FC = () => {
                 );
               }}
             >
-              <Ionicons name="stop" size={15} color="#fff" />
-            </TouchableOpacity>
+              <Ionicons name="stop" size={ICON.sm} color={colors.white} />
+            </Pressable>
           ) : (
-            <TouchableOpacity
-              style={[
+            <Pressable
+              style={({ pressed }) => [
                 styles.sendBtn,
                 { backgroundColor: input.trim() ? colors.primarySolid : colors.inset },
+                pressed && styles.pressed,
               ]}
               onPress={() => send(input)}
               disabled={!input.trim()}
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              accessibilityState={{ disabled: !input.trim() }}
             >
-              <Ionicons name="send" size={15} color={input.trim() ? '#FFFFFF' : colors.textMuted} />
-            </TouchableOpacity>
+              <Ionicons name="send" size={ICON.sm} color={input.trim() ? colors.white : colors.textMuted} />
+            </Pressable>
           )}
         </View>
       </KeyboardAvoidingView>
@@ -481,20 +549,26 @@ export const AiCoachScreen: React.FC = () => {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   // .chat-msgs { gap:10px; padding:12px 16px }
-  listContent: { paddingHorizontal: 16, gap: 10 },
+  listContent: { paddingHorizontal: SPACING.md, gap: SPACING.sm + 2 },
   listContentEmpty: { flexGrow: 1, justifyContent: 'center' },
+  pressed: { opacity: 0.7 },
 
-  emptyState: { alignItems: 'center', paddingHorizontal: 8, gap: 14 },
-  emptyIcon: { width: 68, height: 68, borderRadius: 34, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { fontSize: 18, fontFamily: FONTS.bodyBold },
-  emptySubtitle: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  emptyState: { alignItems: 'center', paddingHorizontal: SPACING.sm, gap: SPACING.md - 2 },
+  emptyIcon: { width: 68, height: 68, borderRadius: RADIUS.full, alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: TYPOGRAPHY.heading,
+  emptySubtitle: { ...TYPOGRAPHY.bodySm, textAlign: 'center' },
 
-  // .suggestion-row { gap:8; padding:2px 2px 4px }
   suggestionRowOuter: { width: '100%', marginTop: 2 },
-  suggestionRow: { gap: 8, paddingHorizontal: 2, paddingVertical: 4 },
-  // .suggestion-chip { padding:9px 14px; radius:100; font-size:11.5; border:hairline-strong }
-  chip: { borderWidth: 1, borderRadius: RADIUS.full, paddingHorizontal: 14, paddingVertical: 9 },
-  chipText: { fontSize: 11.5, fontFamily: FONTS.body },
+  suggestionRow: { gap: SPACING.sm, paddingHorizontal: 2, paddingVertical: SPACING.xs },
+  // 44pt targets.
+  chip: {
+    borderWidth: 1,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: SPACING.md - 2,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  chipText: TYPOGRAPHY.label,
 
   msgRow: { flexDirection: 'row', alignItems: 'flex-end' },
   msgRowUser: { justifyContent: 'flex-end' },
@@ -504,13 +578,16 @@ const styles = StyleSheet.create({
   // keep the FlatList row's default full-width stretch is what lets that
   // percentage resolve against a definite width instead of a content-sized
   // (and therefore circular) parent.
-  msgRowAi: { justifyContent: 'flex-start', alignItems: 'flex-start', gap: 10 },
+  msgRowAi: { justifyContent: 'flex-start', alignItems: 'flex-start', gap: SPACING.sm + 2 },
+  errorCol: { flex: 1, alignItems: 'flex-start' },
+  retryBtn: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, minHeight: 44, paddingHorizontal: SPACING.xs },
+  retryText: TYPOGRAPHY.captionStrong,
 
   // .ai-avatar-sm { 26x26; radius:50%; margin-top:2 }
   aiAvatarSm: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -518,11 +595,12 @@ const styles = StyleSheet.create({
   },
 
   // .bubble { max-width:78%; padding:11px 14px; font-size:12.5; line-height:1.5 }
-  bubble: { maxWidth: '78%', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 11 },
+  bubble: { maxWidth: '78%', borderRadius: RADIUS.md, paddingHorizontal: SPACING.md - 2, paddingVertical: SPACING.sm + 2 },
   // .bubble.me { radius: 16 5 16 16 } / .bubble.them { radius: 5 16 16 16 }
   bubbleCornerOwn: { borderTopRightRadius: 5 },
   bubbleCornerOther: { borderTopLeftRadius: 5 },
-  bubbleText: { fontSize: 12.5, lineHeight: 18.5 },
+  // Same as ChatRoom: body copy, not the system font.
+  bubbleText: TYPOGRAPHY.body,
 
   // .ai-cursor { 2x12; margin-left:2 }
   aiCursor: { width: 2, height: 12, marginLeft: 2 },
@@ -532,9 +610,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     // Buttons stay on the baseline row as the composer grows.
     alignItems: 'flex-end',
-    gap: 9,
-    paddingHorizontal: 16,
-    paddingTop: 11,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm + 2,
     borderTopWidth: 1,
   },
   // .chat-input input { radius:100; padding:12px 16px; font-size:12.5 }

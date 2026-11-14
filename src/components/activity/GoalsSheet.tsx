@@ -4,7 +4,8 @@ import * as Haptics from 'expo-haptics';
 
 import { useActivity } from '../../context/ActivityContext';
 import { ActivityGoals } from '../../types';
-import { FONTS } from '../../config/theme';
+import { INPUT_LABEL, SPACING } from '../../config/theme';
+import { userMessage } from '../../utils/userMessage';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { AnimatedChip } from '../ui/AnimatedChip';
 import { GlassOverlay } from '../ui/GlassOverlay';
@@ -21,8 +22,8 @@ const OPTIONS: { key: keyof ActivityGoals; label: string; values: number[]; form
  * The member's own targets for the rings, Home tiles and Challenges. Saved to
  * their profile, so every screen and device reads the same numbers.
  *
- * Renders a GlassOverlay, which fills its parent: place it last inside the
- * screen's root.
+ * Renders a GlassOverlay (BottomSheet, presented in its own Modal layer), so
+ * it can sit anywhere in the screen's tree.
  */
 export const GoalsSheet: React.FC<{ visible: boolean; onClose: () => void }> = ({ visible, onClose }) => {
   const colors = useThemeColors();
@@ -42,7 +43,10 @@ export const GoalsSheet: React.FC<{ visible: boolean; onClose: () => void }> = (
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       onClose();
     } catch (err) {
-      Alert.alert('Goals not saved', err instanceof Error ? err.message : 'Try again in a moment.');
+      Alert.alert(
+        'Goals not saved',
+        `${userMessage(err, 'We couldn’t reach the server.')} Your choices are still selected — tap Save goals to try again.`,
+      );
     } finally {
       setSaving(false);
     }
@@ -58,14 +62,14 @@ export const GoalsSheet: React.FC<{ visible: boolean; onClose: () => void }> = (
       onConfirm={save}
       onCancel={onClose}
     >
-      <View style={styles.form}>
+      <View style={styles.form} accessibilityRole="list">
         {OPTIONS.map((o) => {
           // A value set elsewhere (or an API default) that isn't one of the steps still shows, selected.
           const current = draft[o.key];
           const values = o.values.includes(current) ? o.values : [...o.values, current].sort((a, b) => a - b);
           return (
             <View key={o.key} style={styles.field}>
-              <Text style={[styles.label, { color: colors.textSecondary }]}>{o.label}</Text>
+              <Text style={[styles.label, { color: colors.textSecondary }]} accessibilityRole="header">{o.label}</Text>
               <View style={styles.chipRow}>
                 {values.map((v, i) => (
                   <AnimatedChip
@@ -86,8 +90,9 @@ export const GoalsSheet: React.FC<{ visible: boolean; onClose: () => void }> = (
 };
 
 const styles = StyleSheet.create({
-  form: { gap: 14, marginBottom: 6 },
-  field: { gap: 8 },
-  label: { fontSize: 12, fontFamily: FONTS.bodySemi },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  form: { gap: SPACING.md, marginBottom: SPACING.xs + 2 },
+  field: { gap: SPACING.sm },
+  // Same label as every other form field (INPUT_LABEL).
+  label: INPUT_LABEL,
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
 });

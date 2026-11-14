@@ -1,14 +1,18 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
+import Animated, { FadeInUp, FadeOutUp, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FONTS, RADIUS } from '../../config/theme';
+import { FONTS, ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { DURATION, EASING } from '../../config/motion';
+import { SCREEN_HEADER_HEIGHT } from './ScreenHeader';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { usePlans } from '../../context/PlansContext';
 
 const AUTO_DISMISS_MS = 6000;
+/** Screen-reader users need time to reach and act on it. */
+const AUTO_DISMISS_SR_MS = 15000;
 
 interface Props {
   /** Name of the focused route, so the toast stays quiet on the plan screen itself. */
@@ -25,6 +29,12 @@ export const PlanReadyToast: React.FC<Props> = ({ currentRoute, onOpen }) => {
   const { readyNotice, dismissReadyNotice } = usePlans();
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
+  const [screenReader, setScreenReader] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
+    return () => sub.remove();
+  }, []);
 
   const screenFor = readyNotice?.type === 'WORKOUT' ? 'WorkoutPlan' : 'DietPlan';
   const onPlanScreen = currentRoute === screenFor;
@@ -35,17 +45,22 @@ export const PlanReadyToast: React.FC<Props> = ({ currentRoute, onOpen }) => {
       dismissReadyNotice();
       return;
     }
-    const t = setTimeout(dismissReadyNotice, AUTO_DISMISS_MS);
+    const t = setTimeout(dismissReadyNotice, screenReader ? AUTO_DISMISS_SR_MS : AUTO_DISMISS_MS);
     return () => clearTimeout(t);
-  }, [readyNotice, onPlanScreen, dismissReadyNotice]);
+  }, [readyNotice, onPlanScreen, dismissReadyNotice, screenReader]);
 
   if (!readyNotice || onPlanScreen) return null;
 
   const label = readyNotice.type === 'WORKOUT' ? 'Your workout plan is ready' : 'Your diet plan is ready';
 
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 8 }]}>
-      <Animated.View entering={FadeInUp.duration(240)} exiting={FadeOutUp.duration(180)}>
+    // Below the header row, so it never covers a back button, title or header action.
+    <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + SCREEN_HEADER_HEIGHT + SPACING.sm }]}>
+      <Animated.View
+        entering={FadeInUp.duration(DURATION.base).easing(EASING.enter).reduceMotion(ReduceMotion.System)}
+        exiting={FadeOutUp.duration(DURATION.sheetOut).reduceMotion(ReduceMotion.System)}
+        accessibilityLiveRegion="polite"
+      >
         <Pressable
           onPress={() => {
             dismissReadyNotice();
@@ -56,7 +71,7 @@ export const PlanReadyToast: React.FC<Props> = ({ currentRoute, onOpen }) => {
           style={[styles.toast, { backgroundColor: colors.overlay, borderColor: colors.overlayBorder }]}
         >
           <View style={[styles.icon, { backgroundColor: colors.primarySoft }]}>
-            <Ionicons name="sparkles" size={16} color={colors.primary} />
+            <Ionicons name="sparkles" size={ICON.sm} color={colors.primary} />
           </View>
           <Text style={[styles.text, { color: colors.text }]}>{label}</Text>
           {onOpen ? <Text style={[styles.action, { color: colors.primary }]}>View</Text> : null}
@@ -67,19 +82,19 @@ export const PlanReadyToast: React.FC<Props> = ({ currentRoute, onOpen }) => {
 };
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
+  wrap: { position: 'absolute', left: SPACING.gutter, right: SPACING.gutter, alignItems: 'center' },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingLeft: 10,
-    paddingRight: 16,
-    paddingVertical: 10,
+    gap: SPACING.sm + 2,
+    paddingLeft: SPACING.sm + 2,
+    paddingRight: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     minHeight: 48,
   },
   icon: { width: 28, height: 28, borderRadius: RADIUS.full, alignItems: 'center', justifyContent: 'center' },
-  text: { fontSize: 14, fontFamily: FONTS.bodySemi, flexShrink: 1 },
-  action: { fontSize: 14, fontFamily: FONTS.bodyBold },
+  text: { ...TYPOGRAPHY.cardTitle, fontSize: 14, flexShrink: 1 },
+  action: { ...TYPOGRAPHY.cardTitle, fontSize: 14, fontFamily: FONTS.bodyBold },
 });

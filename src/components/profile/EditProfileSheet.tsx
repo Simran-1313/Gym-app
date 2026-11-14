@@ -31,6 +31,8 @@ import { AnimatedChip } from '../ui/AnimatedChip';
 import { FitnessGoal, MemberProfile } from '../../types';
 import { GOALS } from './profileGoals';
 import { LIMITS } from '../../utils/onboardingProfile';
+import { userMessage } from '../../utils/userMessage';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
 
 /**
  * Photo edits are staged, not applied: picking or removing only changes the
@@ -114,7 +116,7 @@ const StepperField: React.FC<{
   const atMax = value != null && value >= max;
 
   return (
-    <View style={s.field}>
+    <View style={[s.field, s.fieldGrow]}>
       <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>{label}</Text>
       <View
         style={[s.stepper, { backgroundColor: colors.surface, borderColor: colors.surfaceBorder }]}
@@ -166,6 +168,7 @@ const StepperField: React.FC<{
 export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, onSaved, onCompleteProfile }) => {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const { user, refreshUser } = useAuth();
   const { trackGeneration } = usePlans();
   const isIOS = Platform.OS === 'ios';
@@ -177,6 +180,8 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
   const [goal, setGoal] = useState<FitnessGoal | undefined>(undefined);
   const [photo, setPhoto] = useState<PhotoDraft>({ kind: 'keep' });
   const [saving, setSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
 
   const phoneRef = useRef<TextInput>(null);
@@ -193,6 +198,8 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
     setPhoto({ kind: 'keep' });
     setSaving(false);
     setPhotoSheetOpen(false);
+    setNameError(null);
+    setPhoneError(null);
     // Only on open — re-seeding mid-edit (e.g. after refreshUser) would wipe input.
   }, [visible]);
 
@@ -281,12 +288,14 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
 
   const handleDone = async () => {
     if (!dirty || saving) return;
-    if (!trimmedName) {
-      Alert.alert('Name required', 'Your name cannot be empty.');
-      return;
-    }
-    if (phoneChanged && !trimmedPhone) {
-      Alert.alert('Phone required', 'Enter a phone number, or tap Cancel to keep your current one.');
+    // Field problems show on the field itself, not in an alert.
+    const nextNameError = trimmedName ? null : 'Add your name — it can’t be empty.';
+    const nextPhoneError =
+      phoneChanged && !trimmedPhone ? 'Add a phone number, or tap Cancel to keep your current one.' : null;
+    setNameError(nextNameError);
+    setPhoneError(nextPhoneError);
+    if (nextNameError || nextPhoneError) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
       return;
     }
     if (fitnessChanged) {
@@ -352,7 +361,10 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
       onSaved?.(savedProfile);
       onClose();
     } catch (err: unknown) {
-      Alert.alert('Couldn’t save', err instanceof Error ? err.message : 'Update failed');
+      Alert.alert(
+        'Profile not saved',
+        userMessage(err, 'Couldn’t reach the server. Your edits are still here — try Done again.'),
+      );
     } finally {
       setSaving(false);
     }
@@ -381,9 +393,9 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
           <Pressable
             onPress={requestClose}
             disabled={saving}
-            hitSlop={10}
             style={({ pressed }) => [s.navSide, pressed && { opacity: 0.5 }]}
             accessibilityRole="button"
+            accessibilityLabel="Cancel"
           >
             <Text style={[s.navCancel, { color: saving ? colors.textFaint : colors.primary }]}>Cancel</Text>
           </Pressable>
@@ -395,7 +407,6 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
           <Pressable
             onPress={handleDone}
             disabled={!doneEnabled}
-            hitSlop={10}
             style={({ pressed }) => [s.navSide, s.navSideRight, pressed && { opacity: 0.5 }]}
             accessibilityRole="button"
             accessibilityState={{ disabled: !doneEnabled, busy: saving }}
@@ -412,7 +423,7 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
         <KeyboardAvoidingView style={s.fill} behavior={isIOS ? 'padding' : 'height'}>
           <ScrollView
             style={s.fill}
-            contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 32 }]}
+            contentContainerStyle={[s.content, { paddingBottom: bottomSpace }]}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
             showsVerticalScrollIndicator={false}
@@ -440,7 +451,11 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
               <GlassInput
                 label="Name"
                 value={name}
-                onChangeText={setName}
+                onChangeText={(t) => {
+                  setName(t);
+                  if (nameError) setNameError(null);
+                }}
+                error={nameError}
                 placeholder="Your name"
                 autoCapitalize="words"
                 autoComplete="name"
@@ -458,8 +473,14 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
                 ref={phoneRef}
                 label="Phone"
                 value={phone}
-                onChangeText={setPhone}
+                onChangeText={(t) => {
+                  setPhone(t);
+                  if (phoneError) setPhoneError(null);
+                }}
+                error={phoneError}
                 placeholder="Add phone"
+                returnKeyType="done"
+                onSubmitEditing={handleDone}
                 keyboardType="phone-pad"
                 autoComplete="tel"
                 textContentType="telephoneNumber"
@@ -567,7 +588,7 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
 
 /* ─────────────── Styles ─────────────── */
 
-const INSET_X = 16;
+const INSET_X = SPACING.gutter;
 
 // Same scale as Onboarding / auth forms: 8 between a label and its control,
 // 16 between fields in a section, 24 between sections.
@@ -583,9 +604,10 @@ const s = StyleSheet.create({
   },
   navSide: { minWidth: 72, height: 44, justifyContent: 'center' },
   navSideRight: { alignItems: 'flex-end' },
-  navTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontFamily: FONTS.bodySemi },
-  navCancel: { fontSize: 17, fontFamily: FONTS.body },
-  navDone: { fontSize: 17, fontFamily: FONTS.bodyBold },
+  // Same title type as ScreenHeader.
+  navTitle: { flex: 1, textAlign: 'center', fontSize: FONT_SIZE.lg, fontFamily: FONTS.displaySemi, letterSpacing: -0.3 },
+  navCancel: { fontSize: FONT_SIZE.lg, fontFamily: FONTS.body },
+  navDone: { fontSize: FONT_SIZE.lg, fontFamily: FONTS.bodyBold },
 
   content: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.lg, gap: SPACING.lg },
 
@@ -598,15 +620,17 @@ const s = StyleSheet.create({
   photoLinkText: { fontSize: FONT_SIZE.md, fontFamily: FONTS.bodySemi },
 
   section: { gap: SPACING.md },
-  sectionTitle: { ...TYPOGRAPHY.heading, fontSize: 16 },
+  sectionTitle: TYPOGRAPHY.sectionTitle,
   footnote: { ...TYPOGRAPHY.caption, marginTop: -SPACING.sm },
 
   field: { gap: INPUT.labelGap },
   fieldLabel: INPUT_LABEL,
   fieldRow: { flexDirection: 'row', gap: SPACING.sm },
+  // In a row the field must claim its share of the width; without it the
+  // value Text (flex: 1) collapses to 0 and only the −/+ glyphs show.
+  fieldGrow: { flex: 1 },
 
   stepper: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     height: INPUT.height,

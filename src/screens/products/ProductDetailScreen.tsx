@@ -3,14 +3,15 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonActions, RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { getProduct } from '../../services/pos.service';
 import { Product } from '../../types';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { FONTS, RADIUS } from '../../config/theme';
+import { Skeleton, SkeletonBlock } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
+import { FONTS, ICON, INPUT, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { ProductsStackParams } from '../../navigation/AppNavigator';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
@@ -19,8 +20,7 @@ import { GlassOverlay } from '../../components/ui/GlassOverlay';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
 import { useThemeColors } from '../../hooks/useThemeColors';
 
-/** `.scroll { padding: 0 18px 18px }` */
-const GUTTER = 18;
+const GUTTER = SPACING.gutter;
 /** Below this, the prototype swaps the category tag for a scarcity tag (mirrors ProductsScreen). */
 const LOW_STOCK = 3;
 
@@ -54,7 +54,7 @@ const productTag = (
 export const ProductDetailScreen: React.FC = () => {
   const route = useRoute<RouteProp<ProductsStackParams, 'ProductDetail'>>();
   const nav = useNavigation<NativeStackNavigationProp<ProductsStackParams>>();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const colors = useThemeColors();
 
   const [product, setProduct] = useState<Product | null>(null);
@@ -72,7 +72,7 @@ export const ProductDetailScreen: React.FC = () => {
       const data = await getProduct(route.params.productId);
       setProduct(data);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load product');
+      setError(userMessage(err, 'This product didn’t load. Check your connection and try again.'));
     }
   }, [route.params.productId]);
 
@@ -93,7 +93,14 @@ export const ProductDetailScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         <ScreenHeader title={headerTitle} onBack={nav.canGoBack() ? () => nav.goBack() : undefined} />
-        <LoadingSpinner fullScreen />
+        <Skeleton style={styles.skeleton}>
+          <SkeletonBlock height={220} radius={RADIUS.lg} />
+          <SkeletonBlock width="70%" height={20} />
+          <SkeletonBlock width="30%" height={24} />
+          <SkeletonBlock height={12} />
+          <SkeletonBlock width="85%" height={12} />
+          <SkeletonBlock height={INPUT.height} radius={RADIUS.md} style={styles.skeletonButton} />
+        </Skeleton>
       </AnimatedScreen>
     );
   }
@@ -109,7 +116,7 @@ export const ProductDetailScreen: React.FC = () => {
           <EmptyState
             icon="warning-outline"
             title="Couldn’t load this product"
-            subtitle={error ?? 'Product not found'}
+            subtitle={error ?? 'This product is no longer listed. Go back to see what’s in stock.'}
             actionLabel="Try Again"
             onAction={() => { setLoading(true); load().finally(() => setLoading(false)); }}
           />
@@ -130,7 +137,7 @@ export const ProductDetailScreen: React.FC = () => {
         style={styles.root}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: 8, paddingBottom: insets.bottom + GUTTER + 10 },
+          { paddingTop: SPACING.sm, paddingBottom: bottomSpace },
         ]}
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="never"
@@ -139,7 +146,13 @@ export const ProductDetailScreen: React.FC = () => {
         {/* `.pd-hero { height:220; border-radius:22; margin-bottom:16 }` */}
         <View style={[styles.hero, { backgroundColor: colors.inset }]}>
           {product.imageUrl ? (
-            <Image source={{ uri: product.imageUrl }} style={styles.heroImage} resizeMode="cover" />
+            <Image
+              source={{ uri: product.imageUrl }}
+              style={styles.heroImage}
+              resizeMode="cover"
+              accessible
+              accessibilityLabel={`Photo of ${product.name}`}
+            />
           ) : (
             <LinearGradient
               colors={[colors.inset, colors.surface]}
@@ -147,7 +160,7 @@ export const ProductDetailScreen: React.FC = () => {
               end={{ x: 0.8, y: 1 }}
               style={styles.heroPlaceholder}
             >
-              <Ionicons name="cube-outline" size={56} color={colors.textFaint} />
+              <Ionicons name="cube-outline" size={ICON.xl * 2} color={colors.textFaint} />
             </LinearGradient>
           )}
 
@@ -172,7 +185,7 @@ export const ProductDetailScreen: React.FC = () => {
 
         {/* `.card.counter-note { gap:10; padding:13; margin-top:14 }` */}
         <GlassCard style={styles.counterNote} innerStyle={styles.counterNoteInner}>
-          <Ionicons name="information-circle-outline" size={18} color={colors.warning} />
+          <Ionicons name="information-circle-outline" size={ICON.md} color={colors.warning} />
           <Text style={[styles.counterNoteText, { color: colors.textSecondary }]}>
             Available at the gym counter — show this screen to reception to collect or pay.
           </Text>
@@ -204,24 +217,33 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   content: { paddingHorizontal: GUTTER },
   centered: { flex: 1, paddingHorizontal: GUTTER, justifyContent: 'center' },
+  skeleton: { paddingHorizontal: GUTTER, paddingTop: SPACING.sm, gap: SPACING.md - 4 },
+  skeletonButton: { marginTop: SPACING.md },
 
-  hero: { height: 220, borderRadius: RADIUS.lg, marginBottom: 16, overflow: 'hidden', position: 'relative' },
+  hero: { height: 220, borderRadius: RADIUS.lg, marginBottom: SPACING.md, overflow: 'hidden', position: 'relative' },
   heroImage: { width: '100%', height: '100%' },
   heroPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
-  /* `.product-tag { padding:4px 8px; radius:100px; font-size:9px; font-weight:700 }` */
-  tag: { position: 'absolute', top: 14, left: 14, maxWidth: '70%', paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.full },
-  tagText: { fontSize: 9, fontFamily: FONTS.bodyBold },
+  tag: {
+    position: 'absolute',
+    top: SPACING.md - 2,
+    left: SPACING.md - 2,
+    maxWidth: '70%',
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADIUS.full,
+  },
+  tagText: { ...TYPOGRAPHY.micro, letterSpacing: 0 },
 
-  title: { fontSize: 19, fontFamily: FONTS.bodyExtra },
-  price: { fontSize: 22, fontFamily: FONTS.bodyExtra, marginTop: 6 },
-  desc: { fontSize: 12.5, lineHeight: 21, marginTop: 14 },
+  title: TYPOGRAPHY.title,
+  price: { ...TYPOGRAPHY.metric, fontFamily: FONTS.bodyExtra, fontSize: 22, lineHeight: 28, marginTop: SPACING.xs + 2 },
+  desc: { ...TYPOGRAPHY.bodySm, lineHeight: 21, marginTop: SPACING.md - 2 },
 
-  counterNote: { marginTop: 14 },
+  counterNote: { marginTop: SPACING.md - 2 },
   /* GlassCard always pads its children in an inner View, so the card's own
-     13px padding and row layout belong on innerStyle, never style. */
-  counterNoteInner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13 },
-  counterNoteText: { flex: 1, fontSize: 12, lineHeight: 17 },
+     padding and row layout belong on innerStyle, never style. */
+  counterNoteInner: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm + 2, padding: SPACING.md - 2 },
+  counterNoteText: { ...TYPOGRAPHY.caption, flex: 1, lineHeight: 17 },
 
-  askButton: { marginTop: 18 },
+  askButton: { marginTop: SPACING.md + 2 },
 });

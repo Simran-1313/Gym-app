@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
+  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -14,13 +15,15 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { useAuth } from '../../context/AuthContext';
 import { changePassword } from '../../services/auth.service';
 import { clearCookie } from '../../services/api';
-import { FONTS, INPUT, SPACING } from '../../config/theme';
+import { INPUT, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { userMessage } from '../../utils/userMessage';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassInput } from '../../components/ui/GlassInput';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
 import { SuccessBurst } from '../../components/ui/SuccessBurst';
+import { InlineNotice } from '../../components/ui/InlineNotice';
 
 /**
  * Ported from `#screen-change-password` in docs/UI_PROTOTYPE.html: an eyebrow
@@ -39,30 +42,39 @@ export const ChangePasswordScreen: React.FC = () => {
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
+  // Stays true from a successful change until logout, so the button can't be
+  // pressed again in the gap before the confirmation appears.
+  const [done, setDone] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  // Errors appear after the first submit attempt, then update as you type.
+  const [submitted, setSubmitted] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   // Each field reveals independently — toggling one shouldn't expose the others.
   const [revealed, setRevealed] = useState({ current: false, next: false, confirm: false });
 
+  const nextRef = useRef<TextInput>(null);
+  const confirmRef = useRef<TextInput>(null);
+
+  const errors = {
+    current: !current ? 'Enter your current password.' : null,
+    next: !next ? 'Choose a new password.' : next.length < 8 ? 'Use at least 8 characters.' : null,
+    confirm: !confirm ? 'Re-enter the new password.' : confirm !== next ? 'Doesn’t match the new password.' : null,
+  };
+  const valid = !errors.current && !errors.next && !errors.confirm;
+
   const handleSubmit = async () => {
-    if (!current || !next || !confirm) {
-      Alert.alert('Missing Fields', 'Please fill in all fields.');
-      return;
-    }
-    if (next !== confirm) {
-      Alert.alert('Mismatch', 'New password and confirm password do not match.');
-      return;
-    }
-    if (next.length < 8) {
-      Alert.alert('Weak Password', 'Password must be at least 8 characters.');
-      return;
-    }
+    if (loading || done) return;
+    setSubmitted(true);
+    setServerError(null);
+    if (!valid) return;
 
     setLoading(true);
     try {
       await changePassword({ currentPassword: current, newPassword: next, confirmPassword: confirm });
+      setDone(true);
       setShowSuccess(true);
       setTimeout(() => {
-        Alert.alert('Password Changed', 'Please log in with your new password.', [
+        Alert.alert('Password changed', 'Log in with your new password.', [
           {
             text: 'OK',
             onPress: async () => {
@@ -73,17 +85,43 @@ export const ChangePasswordScreen: React.FC = () => {
         ]);
       }, 900);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to change password.';
-      Alert.alert('Error', message);
+      setServerError(userMessage(err, 'Couldn’t change your password. Check your current password and try again.'));
     } finally {
       setLoading(false);
     }
   };
 
   const fields = [
-    { key: 'current' as const, label: 'Current password', value: current, onChange: setCurrent },
-    { key: 'next' as const, label: 'New password', value: next, onChange: setNext },
-    { key: 'confirm' as const, label: 'Confirm new password', value: confirm, onChange: setConfirm },
+    {
+      key: 'current' as const,
+      label: 'Current password',
+      value: current,
+      onChange: setCurrent,
+      ref: undefined,
+      returnKeyType: 'next' as const,
+      onSubmit: () => nextRef.current?.focus(),
+      hint: undefined,
+    },
+    {
+      key: 'next' as const,
+      label: 'New password',
+      value: next,
+      onChange: setNext,
+      ref: nextRef,
+      returnKeyType: 'next' as const,
+      onSubmit: () => confirmRef.current?.focus(),
+      hint: 'At least 8 characters.',
+    },
+    {
+      key: 'confirm' as const,
+      label: 'Confirm new password',
+      value: confirm,
+      onChange: setConfirm,
+      ref: confirmRef,
+      returnKeyType: 'done' as const,
+      onSubmit: handleSubmit,
+      hint: undefined,
+    },
   ];
 
   return (
@@ -103,23 +141,31 @@ export const ChangePasswordScreen: React.FC = () => {
             </Text>
           ) : null}
 
-          {fields.map(({ key, label, value, onChange }, i) => (
+          {fields.map(({ key, label, value, onChange, ref, returnKeyType, onSubmit, hint }, i) => (
             <Animated.View key={key} entering={FadeIn.delay(i * 80).duration(300)}>
               <GlassInput
+                ref={ref}
                 label={label}
-                placeholder={label}
                 value={value}
-                onChangeText={onChange}
+                onChangeText={(t) => {
+                  onChange(t);
+                  if (serverError) setServerError(null);
+                }}
+                error={submitted ? errors[key] : null}
+                hint={hint}
+                returnKeyType={returnKeyType}
+                onSubmitEditing={onSubmit}
+                blurOnSubmit={returnKeyType === 'done'}
                 secureTextEntry={!revealed[key]}
                 autoCapitalize="none"
                 autoCorrect={false}
                 textContentType={key === 'current' ? 'password' : 'newPassword'}
-                editable={!loading}
+                editable={!loading && !done}
                 leftIcon={<Ionicons name="lock-closed-outline" size={INPUT.iconSize} color={colors.textFaint} />}
                 rightIcon={
-                  <TouchableOpacity
+                  <Pressable
                     onPress={() => setRevealed((r) => ({ ...r, [key]: !r[key] }))}
-                    style={s.eyeBtn}
+                    style={({ pressed }) => [s.eyeBtn, pressed && { opacity: 0.6 }]}
                     accessibilityRole="button"
                     accessibilityLabel={`${revealed[key] ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
                   >
@@ -128,13 +174,21 @@ export const ChangePasswordScreen: React.FC = () => {
                       size={INPUT.iconSize}
                       color={colors.textFaint}
                     />
-                  </TouchableOpacity>
+                  </Pressable>
                 }
               />
             </Animated.View>
           ))}
 
-          <AnimatedButton label="Update Password" onPress={handleSubmit} loading={loading} style={s.btn} />
+          {serverError ? <InlineNotice tone="error" message={serverError} /> : null}
+
+          <AnimatedButton
+            label="Update Password"
+            onPress={handleSubmit}
+            status={done ? 'success' : loading ? 'pending' : 'idle'}
+            statusLabels={{ pending: 'Updating…', slow: 'Still updating…', success: 'Password updated' }}
+            style={s.btn}
+          />
 
           {/* The prototype's back chevron returns to Login without changing
               anything — this is that same escape, just as a ghost button
@@ -154,8 +208,8 @@ export const ChangePasswordScreen: React.FC = () => {
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  scroll: { flexGrow: 1, padding: SPACING.lg, paddingTop: SPACING.md, gap: SPACING.md },
-  eyebrow: { fontSize: 14, fontFamily: FONTS.body, lineHeight: 20, marginBottom: 4 },
+  scroll: { flexGrow: 1, paddingHorizontal: SPACING.gutter, paddingVertical: SPACING.md, gap: SPACING.md },
+  eyebrow: { ...TYPOGRAPHY.body, marginBottom: SPACING.xs },
   btn: { marginTop: SPACING.sm },
   // 44pt target; the negative margin keeps the glyph aligned to the field's padding.
   eyeBtn: {

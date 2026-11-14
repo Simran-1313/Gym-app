@@ -22,7 +22,8 @@ import { usePlans } from '../../context/PlansContext';
 import { getProfile } from '../../services/member.service';
 import { saveProfile } from '../../services/profileSave';
 import { confirmOnline, useConnectivity } from '../../services/network';
-import { FONTS, INPUT_LABEL, RADIUS, SPACING, TYPOGRAPHY, ThemeColors } from '../../config/theme';
+import { FONTS, ICON, INPUT_LABEL, RADIUS, SPACING, TYPOGRAPHY, ThemeColors } from '../../config/theme';
+import { userMessage } from '../../utils/userMessage';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { ActivityLevel, DietPreference, FitnessGoal, Gender } from '../../types';
 import { RootStackParams } from '../../navigation/AppNavigator';
@@ -30,6 +31,7 @@ import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { GlassInput } from '../../components/ui/GlassInput';
+import { InlineNotice } from '../../components/ui/InlineNotice';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
 import { AnimatedChip } from '../../components/ui/AnimatedChip';
 import { AiLoadingPulse } from '../../components/ui/AiLoadingPulse';
@@ -147,7 +149,7 @@ function ChoiceCard<T extends string>({
     >
       {option.icon ? (
         <View style={[baseStyles.choiceIcon, { backgroundColor: selected ? colors.primarySolid : colors.inset }]}>
-          <Ionicons name={option.icon} size={20} color={selected ? colors.white : colors.textSecondary} />
+          <Ionicons name={option.icon} size={ICON.md} color={selected ? colors.white : colors.textSecondary} />
         </View>
       ) : null}
       <View style={baseStyles.choiceText}>
@@ -158,7 +160,7 @@ function ChoiceCard<T extends string>({
       </View>
       <Ionicons
         name={selected ? 'checkmark-circle' : 'ellipse-outline'}
-        size={22}
+        size={ICON.lg}
         color={selected ? colors.primary : colors.textMuted}
       />
     </Pressable>
@@ -358,7 +360,7 @@ export const OnboardingScreen: React.FC = () => {
       if (!mounted.current) return;
       setSaving(false);
       setSubmitError(
-        `${err instanceof Error ? err.message : 'We couldn’t save your profile.'} Your answers are kept — try again when you’re ready.`,
+        `${userMessage(err, 'We couldn’t save your profile.')} Your answers are kept — try again when you’re ready.`,
       );
       return;
     }
@@ -468,6 +470,7 @@ export const OnboardingScreen: React.FC = () => {
                 keyboardType="decimal-pad"
                 maxLength={5}
                 returnKeyType="done"
+                onSubmitEditing={handleContinue}
                 rightIcon={<UnitSuffix unit="kg" colors={colors} />}
                 style={styles.shrinkInput}
                 error={errors.weight}
@@ -508,6 +511,8 @@ export const OnboardingScreen: React.FC = () => {
               value={draft.allergies}
               onChangeText={(v) => update('allergies', v)}
               maxLength={200}
+              returnKeyType="done"
+              onSubmitEditing={handleContinue}
               editable={!saving}
               autoFocus={!draft.allergies}
             />
@@ -515,10 +520,9 @@ export const OnboardingScreen: React.FC = () => {
             <Pressable
               onPress={() => setShowAllergies(true)}
               accessibilityRole="button"
-              hitSlop={8}
-              style={styles.linkRow}
+              style={({ pressed }) => [styles.linkRow, pressed && { opacity: 0.6 }]}
             >
-              <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+              <Ionicons name="add-circle-outline" size={ICON.md} color={colors.primary} />
               <Text style={[styles.link, { color: colors.primary }]}>Add food allergies</Text>
             </Pressable>
           )}
@@ -578,10 +582,13 @@ export const OnboardingScreen: React.FC = () => {
                 </View>
 
                 {loadNote && step === 0 ? (
-                  <View style={[styles.notice, { borderColor: `${colors.warning}55`, backgroundColor: `${colors.warning}14` }]}>
-                    <Ionicons name="cloud-offline-outline" size={16} color={colors.warning} />
-                    <Text style={[styles.noticeText, { color: colors.textSecondary }]}>{loadNote}</Text>
-                  </View>
+                  <InlineNotice
+                    tone="warning"
+                    icon="cloud-offline-outline"
+                    message={loadNote}
+                    // Same warning wash this notice always had.
+                    style={{ backgroundColor: `${colors.warning}14` }}
+                  />
                 ) : null}
 
                 {renderStep()}
@@ -601,7 +608,7 @@ export const OnboardingScreen: React.FC = () => {
                   style={[styles.notice, { borderColor: `${colors.danger}55`, backgroundColor: `${colors.danger}12` }]}
                   accessibilityLiveRegion="polite"
                 >
-                  <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
+                  <Ionicons name="alert-circle-outline" size={ICON.sm} color={colors.danger} />
                   <Text style={[styles.noticeText, { color: colors.text }]}>{submitError}</Text>
                 </View>
               ) : saving && slowSave ? (
@@ -635,7 +642,7 @@ export const OnboardingScreen: React.FC = () => {
                     label={isLastStep ? (forcedOnboarding ? 'Save & Start' : 'Save Changes') : 'Continue'}
                     onPress={handleContinue}
                     loading={saving}
-                    disabled={saving}
+                    statusLabels={{ pending: 'Saving…' }}
                     style={styles.flex1}
                   />
                 ) : null}
@@ -661,17 +668,17 @@ const baseStyles = StyleSheet.create({
     gap: SPACING.md,
     minHeight: 64,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
+    paddingVertical: SPACING.md - 4,
     borderRadius: RADIUS.md,
     borderWidth: 1.5,
   },
   choiceIcon: { width: 40, height: 40, borderRadius: RADIUS.sm, alignItems: 'center', justifyContent: 'center' },
   choiceText: { flex: 1, gap: 2 },
-  choiceLabel: { fontSize: 15, fontFamily: FONTS.bodySemi },
-  choiceHint: { fontSize: 13, lineHeight: 18 },
+  choiceLabel: TYPOGRAPHY.cardTitle,
+  choiceHint: TYPOGRAPHY.bodySm,
 
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
-  unit: { fontSize: 14, fontFamily: FONTS.bodyMedium },
+  unit: { ...TYPOGRAPHY.label, fontSize: 14 },
 });
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
@@ -698,25 +705,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   row: { flexDirection: 'row', gap: SPACING.sm },
   shrinkInput: { minWidth: 0 },
   fieldLabel: { ...INPUT_LABEL },
-  errorText: { fontFamily: FONTS.bodyMedium, fontSize: 12, lineHeight: 16, color: colors.danger },
+  errorText: { ...TYPOGRAPHY.caption, fontFamily: FONTS.bodyMedium, color: colors.danger },
 
-  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
-  link: { fontSize: 14, fontFamily: FONTS.bodySemi },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs + 2, minHeight: 44, alignSelf: 'flex-start' },
+  link: { ...TYPOGRAPHY.label, fontSize: 14, fontFamily: FONTS.bodySemi },
 
   notice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: SPACING.sm,
-    padding: 12,
+    padding: SPACING.md - 4,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
   },
-  noticeText: { flex: 1, fontSize: 13, lineHeight: 18 },
+  noticeText: { ...TYPOGRAPHY.bodySm, flex: 1 },
 
   footer: {
     paddingHorizontal: SPACING.gutter,
-    paddingTop: 12,
-    gap: 10,
+    paddingTop: SPACING.md - 4,
+    gap: SPACING.sm + 2,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   footerButtons: { flexDirection: 'row', gap: SPACING.sm },

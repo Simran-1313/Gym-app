@@ -3,16 +3,18 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  BackHandler,
   FlatList,
   Image,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
+  Pressable,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,7 +24,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { chatService, deletedLabel, ChatMessage, ChatRoom } from '../../services/chat.service';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { connectSocket } from '../../services/socket';
-import { COMPOSER, FONTS, RADIUS } from '../../config/theme';
+import { COMPOSER, FONT_SIZE, FONTS, ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { userMessage } from '../../utils/userMessage';
 import { shade } from '../../utils/color';
 import type { ThemeColors } from '../../config/theme';
 import { useThemeColors } from '../../hooks/useThemeColors';
@@ -32,7 +35,8 @@ import { EmojiPicker } from '../../components/chat/EmojiPicker';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { Skeleton, SkeletonBlock } from '../../components/ui/SkeletonLoader';
+import { AnimatedButton } from '../../components/ui/AnimatedButton';
 
 /**
  * Ported from `#screen-chat-thread` in docs/UI_PROTOTYPE.html.
@@ -72,23 +76,23 @@ const MessageTick: React.FC<TickProps> = ({ statuses, senderId, currentUserId, m
   // The "me" bubble fills colors.primarySolid and always carries white text
   // (see AnimatedButton's ON_SOLID) — its own ticks/timestamp dim from white,
   // not from colors.text*, which could be near-invisible on a solid teal fill.
-  const onTeal = '#FFFFFF';
+  const onTeal = colors.white;
   const onTealDim = 'rgba(255,255,255,0.55)';
 
-  if (failed) return <Ionicons name="alert-circle" size={13} color={colors.danger} />;
-  if (pending) return <Ionicons name="time-outline" size={12} color={onTealDim} />;
+  if (failed) return <Ionicons name="alert-circle" size={ICON.xs} color={colors.danger} />;
+  if (pending) return <Ionicons name="time-outline" size={ICON.xs - 1} color={onTealDim} />;
 
   const others = statuses.filter((s) => s.userId !== currentUserId);
   const expectedOthers = memberCount - 1; // exclude sender
 
-  if (expectedOthers === 0) return <Ionicons name="checkmark" size={13} color={onTealDim} />;
+  if (expectedOthers === 0) return <Ionicons name="checkmark" size={ICON.xs} color={onTealDim} />;
 
   const allRead = others.length > 0 && others.every((s) => s.status === 'READ');
   const allDelivered = others.length > 0 && others.every((s) => s.status !== 'SENT');
 
-  if (allRead) return <Ionicons name="checkmark-done" size={13} color={onTeal} />;
-  if (allDelivered) return <Ionicons name="checkmark-done" size={13} color={onTealDim} />;
-  return <Ionicons name="checkmark" size={13} color={onTealDim} />;
+  if (allRead) return <Ionicons name="checkmark-done" size={ICON.xs} color={onTeal} />;
+  if (allDelivered) return <Ionicons name="checkmark-done" size={ICON.xs} color={onTealDim} />;
+  return <Ionicons name="checkmark" size={ICON.xs} color={onTealDim} />;
 };
 
 // ── Message Bubble (`.bubble`, `.bubble.them`, `.bubble.me`, `.bubble-img`) ──
@@ -119,7 +123,7 @@ const MessageBubble: React.FC<BubbleProps> = ({
       ]}
     >
       <View style={styles.deletedRow}>
-        <Ionicons name="ban-outline" size={13} color={colors.textMuted} />
+        <Ionicons name="ban-outline" size={ICON.xs} color={colors.textMuted} />
         <Text style={[styles.deletedText, { color: colors.textMuted }]}>
           {deletedLabel(msg, currentUserId)}
         </Text>
@@ -133,7 +137,13 @@ const MessageBubble: React.FC<BubbleProps> = ({
         { opacity: msg.pending ? 0.7 : 1 },
       ]}
     >
-      <Image source={{ uri: msg.content }} style={styles.chatImage} resizeMode="cover" />
+      <Image
+        source={{ uri: msg.content }}
+        style={styles.chatImage}
+        resizeMode="cover"
+        accessible
+        accessibilityLabel={isOwn ? 'Photo you sent' : `Photo from ${msg.sender.name}`}
+      />
     </View>
   ) : (
     <View
@@ -145,7 +155,7 @@ const MessageBubble: React.FC<BubbleProps> = ({
           : [styles.bubbleOther, { backgroundColor: colors.surface, borderColor: colors.surfaceBorder }],
       ]}
     >
-      <Text style={[styles.msgText, { color: isOwn ? '#FFFFFF' : colors.text }]}>
+      <Text style={[styles.msgText, { color: isOwn ? colors.white : colors.text }]}>
         {msg.content}
       </Text>
     </View>
@@ -155,14 +165,14 @@ const MessageBubble: React.FC<BubbleProps> = ({
     <View style={[styles.bubbleRow, isOwn ? styles.bubbleRowOwn : styles.bubbleRowOther]}>
       {!isOwn && isGroupChat && showSender && (
         <View style={[styles.avatarSmall, { backgroundColor: `${colors.info}25` }]}>
-          <Text style={{ fontSize: 10, fontFamily: FONTS.bodyBold, color: colors.info }}>
+          <Text style={[styles.avatarInitial, { color: colors.info }]}>
             {msg.sender.name.charAt(0).toUpperCase()}
           </Text>
         </View>
       )}
-      {!isOwn && isGroupChat && !showSender && <View style={{ width: 26 }} />}
+      {!isOwn && isGroupChat && !showSender && <View style={styles.avatarSpacer} />}
 
-      <View style={{ maxWidth: '78%' }}>
+      <View style={styles.bubbleCol}>
         {!isOwn && isGroupChat && showSender && (
           <Text style={[styles.senderName, { color: colors.info }]}>
             {msg.sender.name} · {msg.sender.role === 'ADMIN' ? 'Admin' : 'Member'}
@@ -170,9 +180,15 @@ const MessageBubble: React.FC<BubbleProps> = ({
         )}
 
         {msg.failed ? (
-          <TouchableOpacity activeOpacity={0.7} onPress={() => onRetry(msg)}>
+          <Pressable
+            onPress={() => onRetry(msg)}
+            style={({ pressed }) => pressed && styles.pressed}
+            accessibilityRole="button"
+            accessibilityLabel="Message not sent"
+            accessibilityHint="Sends it again"
+          >
             {bubbleInner}
-          </TouchableOpacity>
+          </Pressable>
         ) : (
           bubbleInner
         )}
@@ -203,8 +219,16 @@ const MessageBubble: React.FC<BubbleProps> = ({
 const TypingDot: React.FC<{ delay: number; colors: ThemeColors }> = ({ delay, colors }) => {
   const y = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0.5)).current;
+  // Reduce Motion: the dots sit still at full strength — the text label
+  // (accessibilityLabel on the row) still says someone is typing.
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reduceMotion) {
+      y.setValue(0);
+      opacity.setValue(1);
+      return undefined;
+    }
     // Mirrors `@keyframes typingBounce` (1.2s cycle, translateY -4 / opacity
     // 1 at the 30% mark) with each dot's CSS `animation-delay` reproduced as
     // a one-time startup delay before its own infinite loop begins.
@@ -223,7 +247,7 @@ const TypingDot: React.FC<{ delay: number; colors: ThemeColors }> = ({ delay, co
     );
     const timer = setTimeout(() => loop.start(), delay);
     return () => { clearTimeout(timer); loop.stop(); };
-  }, [y, opacity, delay]);
+  }, [y, opacity, delay, reduceMotion]);
 
   return (
     <Animated.View
@@ -238,7 +262,12 @@ const TypingDot: React.FC<{ delay: number; colors: ThemeColors }> = ({ delay, co
 const TypingIndicator: React.FC<{ names: string[]; colors: ThemeColors }> = ({ names, colors }) => {
   if (!names.length) return null;
   return (
-    <View style={styles.bubbleRow}>
+    <View
+      style={styles.bubbleRow}
+      accessible
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={`${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} typing`}
+    >
       <View style={[styles.typingRow, { backgroundColor: colors.surface }]}>
         <TypingDot delay={0} colors={colors} />
         <TypingDot delay={150} colors={colors} />
@@ -272,6 +301,15 @@ export const ChatRoomScreen: React.FC = () => {
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const [uploadingImage, setUploadingImage] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  // Android back closes the emoji picker before it leaves the conversation.
+  useEffect(() => {
+    if (!showEmojiPicker) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setShowEmojiPicker(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [showEmojiPicker]);
 
   const flatListRef = useRef<FlatList>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -297,7 +335,7 @@ export const ChatRoomScreen: React.FC = () => {
       setNextCursor(data.nextCursor);
       setHasMore(data.hasMore);
     } catch (err: any) {
-      if (!cursor) setError(err.message || 'Failed to load messages');
+      if (!cursor) setError(userMessage(err, 'Check your connection and try again.'));
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -612,7 +650,13 @@ export const ChatRoomScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         <ScreenHeader title={roomName} onBack={() => navigation.goBack()} />
-        <LoadingSpinner fullScreen />
+        {/* Bubble-shaped placeholders in the thread's own layout. */}
+        <Skeleton style={styles.skeleton}>
+          <SkeletonBlock width="55%" height={44} radius={RADIUS.md} />
+          <SkeletonBlock width="40%" height={36} radius={RADIUS.md} style={styles.skelOwn} />
+          <SkeletonBlock width="65%" height={56} radius={RADIUS.md} />
+          <SkeletonBlock width="35%" height={36} radius={RADIUS.md} style={styles.skelOwn} />
+        </Skeleton>
       </AnimatedScreen>
     );
   }
@@ -621,7 +665,7 @@ export const ChatRoomScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         <ScreenHeader title={roomName} onBack={() => navigation.goBack()} />
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <View style={styles.errorWrap}>
           <EmptyState
             icon="warning-outline"
             title="Couldn’t load this conversation"
@@ -639,7 +683,7 @@ export const ChatRoomScreen: React.FC = () => {
       <ScreenHeader title={roomName} onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView
         style={styles.screen}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <FlatList
           ref={flatListRef}
@@ -651,8 +695,8 @@ export const ChatRoomScreen: React.FC = () => {
           contentContainerStyle={[
             styles.messagesList,
             {
-              paddingTop: 12,
-              paddingBottom: 12,
+              paddingTop: SPACING.md - 4,
+              paddingBottom: SPACING.md - 4,
               flexGrow: 1,
               justifyContent: messages.length ? 'flex-end' : 'flex-start',
             },
@@ -667,16 +711,21 @@ export const ChatRoomScreen: React.FC = () => {
                 <ActivityIndicator size="small" color={colors.info} />
               </View>
             ) : hasMore ? (
-              <TouchableOpacity onPress={() => loadMessages(nextCursor ?? undefined)} style={styles.loadMoreBtn}>
-                <Text style={[styles.loadMoreText, { color: colors.info }]}>Load earlier messages</Text>
-              </TouchableOpacity>
+              <AnimatedButton
+                label="Load earlier messages"
+                variant="ghost"
+                size="sm"
+                onPress={() => loadMessages(nextCursor ?? undefined)}
+                style={styles.loadMoreBtn}
+              />
             ) : null
           }
           ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Ionicons name="chatbubble-ellipses-outline" size={40} color={colors.textMuted} />
-              <Text style={[styles.emptyText, { color: colors.textMuted }]}>No messages yet. Say hello!</Text>
-            </View>
+            <EmptyState
+              icon="chatbubble-ellipses-outline"
+              title="No messages yet"
+              subtitle={`Start the conversation with ${roomName}. Messages appear here as soon as they’re sent.`}
+            />
           }
           ListFooterComponent={
             Object.keys(typingUsers).length
@@ -701,6 +750,17 @@ export const ChatRoomScreen: React.FC = () => {
           }}
         />
 
+        {/* Tap outside the emoji picker to close it; also stops the thread
+            behind from scrolling while the picker is open. */}
+        {showEmojiPicker ? (
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowEmojiPicker(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close emoji picker"
+          />
+        ) : null}
+
         {/* `.chat-input` */}
         <View style={styles.inputBarWrap}>
           <EmojiPicker
@@ -715,32 +775,36 @@ export const ChatRoomScreen: React.FC = () => {
           <View
             style={[
               styles.chatInput,
-              { paddingBottom: Math.max(insets.bottom, 14) },
+              { paddingBottom: Math.max(insets.bottom, SPACING.md - 2) },
             ]}
           >
-            <TouchableOpacity
+            <Pressable
               onPress={() => setShowEmojiPicker((v) => !v)}
-              style={[styles.chatIconBtn, { backgroundColor: colors.inset }]}
-              activeOpacity={0.7}
+              style={({ pressed }) => [styles.chatIconBtn, { backgroundColor: colors.inset }, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={showEmojiPicker ? 'Close emoji picker' : 'Add emoji'}
+              accessibilityState={{ expanded: showEmojiPicker }}
             >
               <Ionicons
                 name={showEmojiPicker ? 'happy' : 'happy-outline'}
-                size={20}
+                size={ICON.md}
                 color={showEmojiPicker ? colors.primary : colors.textMuted}
               />
-            </TouchableOpacity>
-            <TouchableOpacity
+            </Pressable>
+            <Pressable
               onPress={pickAndSendImage}
               disabled={uploadingImage}
-              style={[styles.chatIconBtn, { backgroundColor: colors.inset }]}
-              activeOpacity={0.7}
+              style={({ pressed }) => [styles.chatIconBtn, { backgroundColor: colors.inset }, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={uploadingImage ? 'Sending photo' : 'Send a photo'}
+              accessibilityState={{ busy: uploadingImage, disabled: uploadingImage }}
             >
               {uploadingImage ? (
                 <ActivityIndicator size="small" color={colors.info} />
               ) : (
-                <Ionicons name="image-outline" size={20} color={colors.textMuted} />
+                <Ionicons name="image-outline" size={ICON.md} color={colors.textMuted} />
               )}
-            </TouchableOpacity>
+            </Pressable>
             <TextInput
               value={input}
               onChangeText={handleTyping}
@@ -755,18 +819,22 @@ export const ChatRoomScreen: React.FC = () => {
               returnKeyType="send"
               onSubmitEditing={sendMessage}
               blurOnSubmit={false}
+              accessibilityLabel={`Message ${roomName}`}
             />
-            <TouchableOpacity
+            <Pressable
               onPress={sendMessage}
               disabled={!input.trim()}
-              style={[
+              style={({ pressed }) => [
                 styles.sendBtn,
                 { backgroundColor: input.trim() ? colors.primarySolid : colors.inset },
+                pressed && styles.pressed,
               ]}
-              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              accessibilityState={{ disabled: !input.trim() }}
             >
-              <Ionicons name="send" size={15} color={input.trim() ? '#FFFFFF' : colors.textMuted} />
-            </TouchableOpacity>
+              <Ionicons name="send" size={ICON.sm} color={input.trim() ? colors.white : colors.textMuted} />
+            </Pressable>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -783,23 +851,20 @@ const styles = StyleSheet.create({
   },
   // .chat-msgs { gap:10px; padding:12px 16px }
   messagesList: {
-    paddingHorizontal: 16,
-    gap: 10,
+    paddingHorizontal: SPACING.md,
+    gap: SPACING.sm + 2,
   },
-  emptyState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 80,
-    gap: 12,
-  },
-  emptyText: {
-    fontSize: 13,
-  },
+  skeleton: { flex: 1, paddingHorizontal: SPACING.md, paddingTop: SPACING.md, gap: SPACING.sm + 2 },
+  skelOwn: { alignSelf: 'flex-end' },
+  errorWrap: { flex: 1, justifyContent: 'center', paddingHorizontal: SPACING.gutter },
+  pressed: { opacity: 0.7 },
   bubbleRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: SPACING.xs + 2,
   },
+  bubbleCol: { maxWidth: '78%' },
+  avatarSpacer: { width: 26 },
+  avatarInitial: { ...TYPOGRAPHY.micro, fontFamily: FONTS.bodyBold, letterSpacing: 0 },
   bubbleRowOwn: {
     justifyContent: 'flex-end',
   },
@@ -809,23 +874,23 @@ const styles = StyleSheet.create({
   avatarSmall: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-end',
     flexShrink: 0,
   },
   senderName: {
-    fontSize: 11,
-    fontFamily: FONTS.bodySemi,
+    ...TYPOGRAPHY.captionStrong,
+    fontSize: FONT_SIZE.xs,
     marginBottom: 2,
     paddingLeft: 4,
   },
   // .bubble { max-width:78%; padding:11px 14px; font-size:12.5px; line-height:1.5 }
   bubble: {
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.md - 2,
+    paddingVertical: SPACING.sm + 2,
   },
   // .bubble.me { radius: 16 5 16 16 }
   bubbleCornerOwn: {
@@ -849,10 +914,10 @@ const styles = StyleSheet.create({
   deletedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: SPACING.xs + 1,
   },
   deletedText: {
-    fontSize: 12.5,
+    ...TYPOGRAPHY.bodySm,
     fontStyle: 'italic',
   },
   // .bubble-img { width:58%; radius: (see corner styles); overflow:hidden }
@@ -865,10 +930,9 @@ const styles = StyleSheet.create({
     aspectRatio: 4 / 3,
     backgroundColor: 'rgba(128,128,128,0.15)',
   },
-  msgText: {
-    fontSize: 12.5,
-    lineHeight: 18.5,
-  },
+  // Same family/size as body copy app-wide — message text used to render
+  // smaller than the text you type, in the system font.
+  msgText: TYPOGRAPHY.body,
   // .msg-receipt { row; justify-end; gap:3; margin-top:2 }
   msgFooter: {
     flexDirection: 'row',
@@ -879,21 +943,16 @@ const styles = StyleSheet.create({
   },
   msgFooterOwn: { justifyContent: 'flex-end' },
   msgFooterOther: { justifyContent: 'flex-start' },
-  msgTime: {
-    fontSize: 9.5,
-  },
-  failedText: {
-    fontSize: 10,
-    marginRight: 2,
-  },
+  msgTime: { ...TYPOGRAPHY.micro, fontFamily: FONTS.body, letterSpacing: 0 },
+  failedText: { ...TYPOGRAPHY.micro, letterSpacing: 0, marginRight: 2 },
   // .typing-row { row; gap:4; padding:12px 16px; radius:5 16 16 16 }
   typingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 16,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md - 4,
+    borderRadius: RADIUS.md,
     borderTopLeftRadius: 5,
   },
   typingDot: {
@@ -906,17 +965,18 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   reconnectText: {
+    ...TYPOGRAPHY.captionStrong,
+    fontSize: FONT_SIZE.xs,
     textAlign: 'center',
-    fontSize: 11,
-    marginBottom: 4,
+    marginBottom: SPACING.xs,
   },
   chatInput: {
     flexDirection: 'row',
     // Buttons stay on the baseline row as the composer grows.
     alignItems: 'flex-end',
-    gap: 9,
-    paddingHorizontal: 16,
-    paddingTop: 11,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm + 2,
   },
   // .chat-icon-btn { 39x39; radius:50% }
   chatIconBtn: {
@@ -941,7 +1001,8 @@ const styles = StyleSheet.create({
     lineHeight: COMPOSER.lineHeight,
     includeFontPadding: false,
     textAlignVertical: 'center',
-    maxHeight: 100,
+    // Same growth cap as the AI coach composer.
+    maxHeight: 120,
   },
   // .send-btn { 39x39; radius:50% }
   sendBtn: {
@@ -954,14 +1015,7 @@ const styles = StyleSheet.create({
   },
   loadMoreRow: {
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
   },
-  loadMoreBtn: {
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  loadMoreText: {
-    fontSize: 11,
-    fontFamily: FONTS.bodySemi,
-  },
+  loadMoreBtn: { alignSelf: 'center', marginVertical: SPACING.xs },
 });

@@ -1,10 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, ReduceMotion, ZoomIn } from 'react-native-reanimated';
+import { DURATION, EASING } from '../../config/motion';
 import * as Haptics from 'expo-haptics';
 
-import { FONTS, RADIUS, SPACING } from '../../config/theme';
+import { FONTS, ICON, RADIUS, SPACING } from '../../config/theme';
 import { useThemeColors } from '../../hooks/useThemeColors';
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   /** `error` tints amber and gives the action a retry glyph. Defaults to
    *  `error` for warning icons, so existing call sites pick it up. */
   tone?: 'empty' | 'error';
+  /** Override the halo/badge hue (e.g. the AI coach's own accent). */
+  accent?: string;
 }
 
 /** Decorative satellites around the badge: [angle°, distance, size, opacity]. */
@@ -35,7 +38,7 @@ const ORBIT: [number, number, number, number][] = [
  * The badge sits in soft concentric halos with a few orbiting dots, so the
  * moment reads as designed rather than as a missing screen, and the colour
  * says which kind of nothing it is: teal for "nothing yet", amber for
- * "something went wrong". It enters once (fade, then the badge springs in)
+ * "something went wrong". It enters once (fade, then the badge scales in — no bounce)
  * and then holds still: an empty state is a resting state, and a looping
  * animation would pull the eye from the one action that matters.
  */
@@ -48,11 +51,12 @@ export const EmptyState: React.FC<Props> = ({
   secondaryLabel,
   onSecondary,
   tone,
+  accent: accentProp,
 }) => {
   const colors = useThemeColors();
   const onPrimary = '#FFFFFF';
   const isError = (tone ?? (icon.startsWith('warning') ? 'error' : 'empty')) === 'error';
-  const accent = isError ? colors.warning : colors.primary;
+  const accent = accentProp ?? (isError ? colors.warning : colors.primary);
 
   return (
     <Animated.View entering={FadeInDown.duration(360)} style={styles.container}>
@@ -90,11 +94,11 @@ export const EmptyState: React.FC<Props> = ({
             );
           })}
           <Animated.View
-            entering={ZoomIn.springify().damping(14).stiffness(180).delay(120)}
+            entering={ZoomIn.duration(DURATION.base).easing(EASING.enter).delay(120).reduceMotion(ReduceMotion.System)}
             style={[styles.badge, { backgroundColor: colors.surfaceElevated, borderColor: `${accent}40` }]}
           >
             <View style={[StyleSheet.absoluteFill, styles.badgeFill, { backgroundColor: `${accent}1A` }]} />
-            <Ionicons name={icon} size={30} color={accent} />
+            <Ionicons name={icon} size={ICON.xl} color={accent} />
           </Animated.View>
         </View>
 

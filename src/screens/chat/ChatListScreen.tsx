@@ -5,13 +5,10 @@ import {
   SectionList,
   StyleSheet,
   Text,
-  TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -22,7 +19,9 @@ import * as Haptics from 'expo-haptics';
 
 import { chatService, deletedLabel, ChatRoom } from '../../services/chat.service';
 import { connectSocket } from '../../services/socket';
-import { FONTS, INPUT_TEXT, MOTION, RADIUS, SEARCH } from '../../config/theme';
+import { FONTS, ICON, MOTION, RADIUS, SEARCH, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { userMessage } from '../../utils/userMessage';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { shade, solidFillFor } from '../../utils/color';
 import type { ThemeColors } from '../../config/theme';
@@ -31,7 +30,9 @@ import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { StaggerItem } from '../../components/ui/StaggerItem';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { SkeletonBlock, SkeletonRows } from '../../components/ui/SkeletonLoader';
+import { SearchField } from '../../components/ui/SearchField';
+import { SectionLabel } from '../../components/ui/SectionLabel';
 import { EmptyState } from '../../components/ui/EmptyState';
 import type { ChatStackParams } from '../../navigation/AppNavigator';
 import type { TabParams } from '../../navigation/AppNavigator';
@@ -46,8 +47,7 @@ import type { TabParams } from '../../navigation/AppNavigator';
  * stylesheet rather than eyeballed.
  */
 
-const GUTTER = 18; // .scroll { padding: 0 18px 18px }
-const ROW_GAP = 9; // .thread-row { margin-bottom: 9px }
+const ROW_GAP = SPACING.sm;
 /** rgba(lavender, N) alpha suffixes for `colors.lavender` below — the
  *  prototype's fixed AI-Coach accent, distinct from the tenant-brandable teal. */
 const LAV_WASH = '24'; // 0.14
@@ -133,7 +133,7 @@ const AiBanner: React.FC<{ colors: ThemeColors; onPress: () => void }> = ({ colo
         style={[styles.aiBanner, { borderColor: `${colors.lavender}${LAV_BORDER}` }]}
       >
         <View style={[styles.aiBannerIcon, { backgroundColor: iconFill }]}>
-          <Ionicons name="sparkles" size={21} color="#FFFFFF" />
+          <Ionicons name="sparkles" size={ICON.lg} color={colors.white} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.aiBannerTitle, { color: colors.lavender }]}>FitCoach AI</Text>
@@ -142,18 +142,12 @@ const AiBanner: React.FC<{ colors: ThemeColors; onPress: () => void }> = ({ colo
           </Text>
         </View>
         <View style={[styles.aiChevWrap, { backgroundColor: `${colors.lavender}1F` }]}>
-          <Ionicons name="chevron-forward" size={14} color={colors.lavender} />
+          <Ionicons name="chevron-forward" size={ICON.xs} color={colors.lavender} />
         </View>
       </LinearGradient>
     </AnimatedPressable>
   );
 };
-
-/* ─── Section label (`.section-label`) ─── */
-
-const SectionLabel: React.FC<{ children: string; colors: ThemeColors }> = ({ children, colors }) => (
-  <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>{children}</Text>
-);
 
 /* ─── Thread row (`.card.tap.thread-row`) ─── */
 
@@ -188,11 +182,16 @@ const RoomItem: React.FC<RoomItemProps> = ({ room, currentUserId, colors, index,
 
   return (
     <StaggerItem index={index} style={{ marginBottom: ROW_GAP }}>
-      <TouchableOpacity onPress={onPress} activeOpacity={0.75}>
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => pressed && styles.pressed}
+        accessibilityRole="button"
+        accessibilityLabel={`${displayName}${unread > 0 ? `, ${unread} unread` : ''}. ${preview}`}
+      >
         <GlassCard innerStyle={styles.rowInner}>
           {isGroup ? (
             <LinearGradient colors={[colors.primarySolid, shade(colors.primarySolid, -0.18)]} style={styles.avatar}>
-              <Ionicons name="people" size={20} color="#FFFFFF" />
+              <Ionicons name="people" size={ICON.md} color={colors.white} />
             </LinearGradient>
           ) : (
             <View style={[styles.avatar, { backgroundColor: colors.inset }]}>
@@ -222,12 +221,12 @@ const RoomItem: React.FC<RoomItemProps> = ({ room, currentUserId, colors, index,
             {!!time && <Text style={[styles.threadTime, { color: colors.textMuted }]}>{time}</Text>}
             {unread > 0 && (
               <View style={[styles.unreadDot, { backgroundColor: colors.primarySolid }]}>
-                <Text style={[styles.unreadDotText, { color: '#FFFFFF' }]}>{unread > 99 ? '99+' : unread}</Text>
+                <Text style={[styles.unreadDotText, { color: colors.white }]}>{unread > 99 ? '99+' : unread}</Text>
               </View>
             )}
           </View>
         </GlassCard>
-      </TouchableOpacity>
+      </Pressable>
     </StaggerItem>
   );
 };
@@ -235,7 +234,7 @@ const RoomItem: React.FC<RoomItemProps> = ({ room, currentUserId, colors, index,
 export const ChatListScreen: React.FC = () => {
   const { user, hasFeature } = useAuth();
   const colors = useThemeColors();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('tab');
   const navigation = useNavigation<ChatListNav>();
 
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
@@ -250,7 +249,7 @@ export const ChatListScreen: React.FC = () => {
       const data = await chatService.getRooms();
       setRooms(normalizeRooms(data));
     } catch (err: any) {
-      setError(err.message || 'Failed to load chats');
+      setError(userMessage(err, 'Check your connection and pull down to try again.'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -332,7 +331,10 @@ export const ChatListScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         <ScreenHeader title="Chat" variant="large" />
-        <LoadingSpinner fullScreen />
+        <View style={styles.skeletonWrap}>
+          <SkeletonBlock height={SEARCH.height} radius={SEARCH.radius} />
+          <SkeletonRows count={6} />
+        </View>
       </AnimatedScreen>
     );
   }
@@ -346,7 +348,7 @@ export const ChatListScreen: React.FC = () => {
         keyExtractor={(r) => r.id}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: 8, paddingBottom: insets.bottom + 110 },
+          { paddingTop: SPACING.sm, paddingBottom: bottomSpace },
         ]}
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
@@ -359,21 +361,8 @@ export const ChatListScreen: React.FC = () => {
         }
         ListHeaderComponent={
           <View>
-            <View style={[styles.searchBar, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-              <Ionicons name="search-outline" size={SEARCH.iconSize} color={colors.textMuted} />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search messages…"
-                placeholderTextColor={colors.textMuted}
-                style={[styles.searchInput, { color: colors.text }]}
-              />
-              {!!search && (
-                <TouchableOpacity onPress={() => setSearch('')} hitSlop={8}>
-                  <Ionicons name="close-circle" size={SEARCH.iconSize} color={colors.textMuted} />
-                </TouchableOpacity>
-              )}
-            </View>
+            {/* Filters by chat / person name as you type. */}
+            <SearchField value={search} onChangeText={setSearch} placeholder="Search chats…" style={styles.searchBar} />
 
             {hasFeature('aiFeatures') ? <AiBanner colors={colors} onPress={() => navigation.navigate('AiCoach')} /> : null}
 
@@ -404,7 +393,7 @@ export const ChatListScreen: React.FC = () => {
           ) : null
         }
         renderSectionHeader={({ section: { title } }) => (
-          <SectionLabel colors={colors}>{title}</SectionLabel>
+          <SectionLabel title={title} style={styles.sectionLabel} />
         )}
         renderItem={({ item, index }) => (
           <RoomItem
@@ -422,101 +411,74 @@ export const ChatListScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingHorizontal: GUTTER, paddingBottom: GUTTER },
+  content: { paddingHorizontal: SPACING.gutter },
+  skeletonWrap: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.sm, gap: SPACING.md },
+  pressed: { opacity: 0.75 },
 
-  // .search-bar { gap:8; radius:14; padding:11px 14px; margin-bottom:14px }
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SEARCH.gap,
-    paddingHorizontal: SEARCH.paddingHorizontal,
-    height: SEARCH.height,
-    borderRadius: SEARCH.radius,
-    borderWidth: 1,
-    marginBottom: 14,
-  },
-  searchInput: { ...INPUT_TEXT, fontSize: SEARCH.fontSize },
+  searchBar: { marginBottom: SPACING.md - 2 },
 
-  // .ai-banner { gap:12; padding:15px; margin-bottom:16px } — no radius: the
-  // prototype never gives this class a `.card`, unlike every other tile here.
   aiBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 13,
-    padding: 15,
-    marginBottom: 16,
+    gap: SPACING.md - 2,
+    padding: SPACING.md,
+    marginBottom: SPACING.md,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
   },
   aiBannerIcon: {
     width: 44,
     height: 44,
-    borderRadius: 15,
+    borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  aiBannerTitle: { fontSize: 14, fontFamily: FONTS.bodyExtra, letterSpacing: -0.1 },
-  aiBannerSub: { fontSize: 11.5, marginTop: 2, fontFamily: FONTS.body, lineHeight: 15 },
+  aiBannerTitle: TYPOGRAPHY.cardTitle,
+  aiBannerSub: { ...TYPOGRAPHY.caption, marginTop: 2 },
   aiChevWrap: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
 
-  // .section-label { font-size:10.5; weight:700; letter-spacing:.08em; margin:14px 2px 10px }
-  sectionLabel: {
-    fontSize: 10.5,
-    fontFamily: FONTS.bodyBold,
-    letterSpacing: 0.84,
-    textTransform: 'uppercase',
-    marginTop: 14,
-    marginBottom: 10,
-    marginHorizontal: 2,
-  },
+  sectionLabel: { marginTop: SPACING.md - 2, marginHorizontal: 2 },
 
-  // .thread-row { gap:13; padding:14px 15px; margin-bottom:9px }
   rowInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 13,
-    paddingVertical: 14,
-    paddingHorizontal: 15,
+    gap: SPACING.md - 2,
+    paddingVertical: SPACING.md - 2,
+    paddingHorizontal: SPACING.md,
   },
 
-  // .avatar { 44x44; radius:50%; font-size:14; weight:700 }
   avatar: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  avatarText: { fontSize: 14, fontFamily: FONTS.bodyBold },
+  avatarText: { ...TYPOGRAPHY.cardTitle, fontSize: 14, fontFamily: FONTS.bodyBold },
 
   threadBody: { flex: 1, minWidth: 0 },
-  // .thread-title { font-size:13.5; weight:600 }
-  threadTitle: { fontSize: 13.5, fontFamily: FONTS.bodySemi },
-  // .thread-sub { font-size:12; margin-top:2 }
-  threadSub: { fontSize: 12, marginTop: 2, fontFamily: FONTS.body },
+  threadTitle: TYPOGRAPHY.cardTitle,
+  threadSub: { ...TYPOGRAPHY.caption, marginTop: 2 },
   threadSubEmpty: { fontStyle: 'italic' },
 
-  // .thread-meta { column; align:flex-end; gap:6 }
-  threadMeta: { alignItems: 'flex-end', gap: 6, flexShrink: 0 },
-  // .thread-time { font-size:10 }
-  threadTime: { fontSize: 10 },
-  // .unread-dot { min-width:17; height:17; padding:0 4; radius:9; font-size:9.5; weight:800 }
+  threadMeta: { alignItems: 'flex-end', gap: SPACING.xs + 2, flexShrink: 0 },
+  threadTime: TYPOGRAPHY.micro,
   unreadDot: {
-    minWidth: 17,
-    height: 17,
-    paddingHorizontal: 4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: SPACING.xs,
     borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unreadDotText: { fontSize: 9.5, fontFamily: FONTS.bodyExtra },
+  unreadDotText: { ...TYPOGRAPHY.micro, fontFamily: FONTS.bodyExtra, letterSpacing: 0 },
 });

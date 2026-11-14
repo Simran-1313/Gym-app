@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { userMessage } from '../utils/userMessage';
 import { Platform, useColorScheme } from 'react-native';
 import { getSecureItem, setSecureItem } from '../utils/secureStorage';
 import { getCookie, clearCookie, setUnauthorizedHandler } from '../services/api';
@@ -160,7 +161,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setState((s) => ({
         ...s,
         isLoading: false,
-        restoreError: err instanceof Error ? err.message : 'Couldn’t reach the server.',
+        restoreError: userMessage(err, 'Couldn’t reach the server.'),
       }));
     }
   }, [rememberGym]);

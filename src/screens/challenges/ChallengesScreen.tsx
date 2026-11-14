@@ -10,15 +10,19 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle } from 'react-native-svg';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { SectionLabel } from '../../components/ui/SectionLabel';
+import { StatRow } from '../../components/ui/StatRow';
+import { StatusPill } from '../../components/ui/StatusPill';
+import { Skeleton, SkeletonBlock, SkeletonStats } from '../../components/ui/SkeletonLoader';
 import { useThemeColors } from '../../hooks/useThemeColors';
-import { FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { FONTS, ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { useActivity } from '../../context/ActivityContext';
 import {
   STREAK_MILESTONES,
@@ -54,7 +58,7 @@ const formatDate = (d: Date) =>
 
 export const ChallengesScreen: React.FC = () => {
   const colors = useThemeColors();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const navigation = useNavigation();
   const { loaded, checkIns, refresh, stats, goals } = useActivity();
   // The member's weekly gym-days goal, over an average month (52 weeks / 12).
@@ -63,7 +67,7 @@ export const ChallengesScreen: React.FC = () => {
 
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      refresh().catch(() => {});
     }, [refresh]),
   );
 
@@ -89,11 +93,42 @@ export const ChallengesScreen: React.FC = () => {
     ).size;
   }, [checkIns]);
 
+  const onBack = navigation.canGoBack() ? () => navigation.goBack() : undefined;
+
   if (!loaded) {
     return (
       <AnimatedScreen>
-        <ScreenHeader title="Challenges" onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined} />
-        <LoadingSpinner fullScreen />
+        <ScreenHeader title="Challenges" onBack={onBack} />
+        {/* Stats card, badge ladder, history graph — the page's own shape. */}
+        <View style={[s.content, s.loadingCol]}>
+          <SkeletonStats />
+          <Skeleton style={s.loadingCol}>
+            <SkeletonBlock height={190} radius={RADIUS.lg} />
+            <SkeletonBlock height={170} radius={RADIUS.lg} />
+          </Skeleton>
+        </View>
+      </AnimatedScreen>
+    );
+  }
+
+  // The shared store marks itself loaded even when its requests fail; with no
+  // summary there are no real numbers to show, so say so instead of zeros.
+  if (!stats.ready) {
+    return (
+      <AnimatedScreen>
+        <ScreenHeader title="Challenges" onBack={onBack} />
+        <View style={s.stateWrap}>
+          <EmptyState
+            icon="cloud-offline-outline"
+            tone="error"
+            title="Couldn’t load your streaks"
+            subtitle="Your check-ins are safe. We just couldn’t reach the server to count them."
+            actionLabel="Try Again"
+            onAction={() => {
+              refresh(true).catch(() => {});
+            }}
+          />
+        </View>
       </AnimatedScreen>
     );
   }
@@ -110,15 +145,12 @@ export const ChallengesScreen: React.FC = () => {
 
   return (
     <AnimatedScreen>
-      <ScreenHeader
-        title="Challenges"
-        onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
-      />
+      <ScreenHeader title="Challenges" onBack={onBack} />
       <ScrollView
         style={s.root}
         contentContainerStyle={[
           s.content,
-          { paddingTop: SPACING.md, paddingBottom: insets.bottom + 40 },
+          { paddingTop: SPACING.md, paddingBottom: bottomSpace },
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -126,13 +158,13 @@ export const ChallengesScreen: React.FC = () => {
         }
       >
         {/* ── Streak stats: three columns split by hairline rules ── */}
-        <GlassCard innerStyle={s.statsRow}>
-          <Stat value={String(current)} label="Day streak" colors={colors} />
-          <View style={[s.statDivider, { backgroundColor: colors.cardBorder }]} />
-          <Stat value={String(best)} label="Best streak" colors={colors} />
-          <View style={[s.statDivider, { backgroundColor: colors.cardBorder }]} />
-          <Stat value={String(sessionsThisMonth)} label="This month" colors={colors} />
-        </GlassCard>
+        <StatRow
+          items={[
+            { value: String(current), label: 'Day streak' },
+            { value: String(best), label: 'Best streak' },
+            { value: String(sessionsThisMonth), label: 'This month' },
+          ]}
+        />
 
         {/* ── Streak badges: the whole ladder, so what's next is always visible ── */}
         <GlassCard>
@@ -190,63 +222,75 @@ export const ChallengesScreen: React.FC = () => {
         <ContributionGraph visitsByDay={visitsByDay} colors={colors} />
 
         {/* ── Active challenges ── */}
-        <View style={s.sectionRow}>
-          <Text style={[s.sectionTitle, { color: colors.text }]}>Active challenges</Text>
-        </View>
+        <SectionLabel title="Active challenges" variant="heading" style={s.sectionRow} />
 
-        <GlassCard innerStyle={s.challengeRow}>
-          <View style={[s.chIcon, { backgroundColor: colors.primarySoft }]}>
-            <Ionicons name="barbell-outline" size={20} color={colors.primary} />
-          </View>
-          <View style={s.chBody}>
-            <Text style={[s.chTitle, { color: colors.text }]}>Monthly Consistency</Text>
-            <Text style={[s.chSub, { color: colors.textMuted }]}>
-              {sessionsThisMonth} of {monthlyGoal} gym days this month
-            </Text>
-            <View style={[s.chTrack, { backgroundColor: colors.inset }]}>
-              <View
-                style={[
-                  s.fill,
-                  { backgroundColor: colors.primary, width: `${Math.max(2, monthlyProgress * 100)}%` },
-                ]}
-              />
-            </View>
-          </View>
-          <View style={[s.chBadge, { backgroundColor: colors.primarySoft }]}>
-            <Text style={[s.chBadgeText, { color: colors.primary }]}>
-              {monthlyProgress >= 1 ? 'Done' : 'Active'}
-            </Text>
-          </View>
-        </GlassCard>
+        <ChallengeRow
+          icon="barbell-outline"
+          hue={colors.primary}
+          wash={colors.primarySoft}
+          title="Monthly Consistency"
+          subtitle={`${sessionsThisMonth} of ${monthlyGoal} gym days this month`}
+          progress={monthlyProgress}
+          status={monthlyProgress >= 1 ? 'Done' : 'Active'}
+          tone="primary"
+        />
 
-        <GlassCard innerStyle={s.challengeRow}>
-          <View style={[s.chIcon, { backgroundColor: `${colors.tint.energy}24` }]}>
-            <Ionicons name="flame-outline" size={20} color={colors.tint.energy} />
-          </View>
-          <View style={s.chBody}>
-            <Text style={[s.chTitle, { color: colors.text }]}>Keep the Streak</Text>
-            <Text style={[s.chSub, { color: colors.textMuted }]}>
-              {streakGoal
-                ? `${current} of ${streakGoal.days} days toward ${streakGoal.name}`
-                : `${current} days and counting`}
-            </Text>
-            <View style={[s.chTrack, { backgroundColor: colors.inset }]}>
-              <View
-                style={[
-                  s.fill,
-                  { backgroundColor: colors.tint.energy, width: `${Math.max(2, streakProgress * 100)}%` },
-                ]}
-              />
-            </View>
-          </View>
-          <View style={[s.chBadge, { backgroundColor: `${colors.tint.energy}24` }]}>
-            <Text style={[s.chBadgeText, { color: colors.tint.energy }]}>
-              {current > 0 ? 'Active' : 'Start'}
-            </Text>
-          </View>
-        </GlassCard>
+        <ChallengeRow
+          icon="flame-outline"
+          hue={colors.tint.energy}
+          wash={`${colors.tint.energy}24`}
+          title="Keep the Streak"
+          subtitle={
+            streakGoal
+              ? `${current} of ${streakGoal.days} days toward ${streakGoal.name}`
+              : `${current} days and counting`
+          }
+          progress={streakProgress}
+          status={current > 0 ? 'Active' : 'Start'}
+          tone="energy"
+        />
       </ScrollView>
     </AnimatedScreen>
+  );
+};
+
+/* ─────────────────────────── Challenge row ─────────────────────────── */
+
+const ChallengeRow: React.FC<{
+  icon: keyof typeof Ionicons.glyphMap;
+  hue: string;
+  wash: string;
+  title: string;
+  subtitle: string;
+  progress: number;
+  status: string;
+  tone: 'primary' | 'energy';
+}> = ({ icon, hue, wash, title, subtitle, progress, status, tone }) => {
+  const colors = useThemeColors();
+  return (
+    <GlassCard innerStyle={s.challengeRow}>
+      <View
+        style={s.challengeA11y}
+        accessible
+        accessibilityLabel={`${title}. ${subtitle}. ${status}.`}
+      >
+        <View style={[s.chIcon, { backgroundColor: wash }]}>
+          <Ionicons name={icon} size={ICON.md} color={hue} />
+        </View>
+        <View style={s.chBody}>
+          <Text style={[s.chTitle, { color: colors.text }]}>{title}</Text>
+          <Text style={[s.chSub, { color: colors.textMuted }]}>{subtitle}</Text>
+          <View style={[s.chTrack, { backgroundColor: colors.inset }]}>
+            <View style={[s.fill, { backgroundColor: hue, width: `${Math.max(2, progress * 100)}%` }]} />
+          </View>
+        </View>
+        {tone === 'primary' ? (
+          <StatusPill label={status} tone="primary" />
+        ) : (
+          <StatusPill label={status} color={hue} wash={wash} />
+        )}
+      </View>
+    </GlassCard>
   );
 };
 
@@ -280,7 +324,7 @@ const BadgeMedallion: React.FC<{
       <View style={s.medalWrap}>
         {state === 'earned' && (
           <View style={[s.medal, { backgroundColor: colors.primarySolid }]}>
-            <Ionicons name={icon} size={22} color="#FFFFFF" />
+            <Ionicons name={icon} size={ICON.lg} color={colors.white} />
           </View>
         )}
 
@@ -308,7 +352,7 @@ const BadgeMedallion: React.FC<{
                 transform={`rotate(-90 ${MEDAL / 2} ${MEDAL / 2})`}
               />
             </Svg>
-            <Ionicons name={icon} size={22} color={colors.primary} />
+            <Ionicons name={icon} size={ICON.lg} color={colors.primary} />
           </View>
         )}
 
@@ -319,14 +363,14 @@ const BadgeMedallion: React.FC<{
               { backgroundColor: colors.inset, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.cardBorder },
             ]}
           >
-            <Ionicons name={icon} size={22} color={colors.textFaint} />
+            <Ionicons name={icon} size={ICON.lg} color={colors.textFaint} />
             <View
               style={[
                 s.lockPip,
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.cardBorder },
               ]}
             >
-              <Ionicons name="lock-closed" size={9} color={colors.textMuted} />
+              <Ionicons name="lock-closed" size={ICON.xs - 4} color={colors.textMuted} />
             </View>
           </View>
         )}
@@ -405,11 +449,13 @@ const ContributionGraph: React.FC<{ visitsByDay: Record<string, number>; colors:
   return (
     <GlassCard>
       <View style={s.cardHead}>
-        <Text style={[s.cardTitle, { color: colors.text }]}>Check-in history</Text>
+        <Text style={[s.cardTitle, { color: colors.text }]} accessibilityRole="header">Check-in history</Text>
         <Text style={[s.cardMeta, { color: colors.textMuted }]}>Last {GRAPH_WEEKS} weeks</Text>
       </View>
 
-      <View style={s.graphRow}>
+      {/* Screen readers get one summary (the caption below) instead of 91
+          separately focusable tiles; tapping a tile is a sighted affordance. */}
+      <View style={s.graphRow} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {/* Weekday labels, offset by the month-label row */}
         <View style={{ width: DAY_LABEL_W, paddingTop: 16 }}>
           {DAY_LABELS.map((l, i) => (
@@ -448,8 +494,6 @@ const ContributionGraph: React.FC<{ visitsByDay: Record<string, number>; colors:
                           key={di}
                           onPress={() => setSelected((prev) => (prev === key ? null : key))}
                           hitSlop={1}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${formatDate(date)}: ${count} ${count === 1 ? 'check-in' : 'check-ins'}`}
                           style={[
                             s.tile,
                             {
@@ -475,12 +519,12 @@ const ContributionGraph: React.FC<{ visitsByDay: Record<string, number>; colors:
       </View>
 
       <View style={s.graphFoot}>
-        <Text style={[s.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+        <Text style={[s.caption, { color: colors.textSecondary }]} numberOfLines={1} accessibilityLiveRegion="polite">
           {selectedDate
             ? `${formatDate(selectedDate)} · ${selectedCount === 0 ? 'No check-ins' : `${selectedCount} ${selectedCount === 1 ? 'check-in' : 'check-ins'}`}`
             : `${activeDays} active ${activeDays === 1 ? 'day' : 'days'} in the last ${GRAPH_WEEKS} weeks`}
         </Text>
-        <View style={s.legendRow}>
+        <View style={s.legendRow} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <Text style={[s.legendText, { color: colors.textFaint }]}>Less</Text>
           {levels.map((c, i) => (
             <View
@@ -499,24 +543,12 @@ const ContributionGraph: React.FC<{ visitsByDay: Record<string, number>; colors:
   );
 };
 
-const Stat: React.FC<{ value: string; label: string; colors: Colors }> = ({ value, label, colors }) => (
-  <View style={s.stat}>
-    <Text style={[s.statValue, { color: colors.text }]}>{value}</Text>
-    <Text style={[s.statLabel, { color: colors.textMuted }]}>{label}</Text>
-  </View>
-);
-
 const s = StyleSheet.create({
   root: { flex: 1 },
   content: { paddingHorizontal: SPACING.gutter, gap: SPACING.md },
 
-  /* Streak stats — the row lives on GlassCard's innerStyle, since the card
-     wraps its children in a padded View of its own. */
-  statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: SPACING.md },
-  stat: { flex: 1, alignItems: 'center' },
-  statValue: { ...TYPOGRAPHY.metric, fontSize: 24 },
-  statLabel: { fontFamily: FONTS.body, fontSize: 11, marginTop: 3 },
-  statDivider: { width: StyleSheet.hairlineWidth, height: 30 },
+  loadingCol: { gap: SPACING.md, paddingTop: SPACING.md },
+  stateWrap: { flex: 1, justifyContent: 'center', paddingHorizontal: SPACING.gutter },
 
   /* Card heading shared by the badge and history cards */
   cardHead: {
@@ -525,8 +557,8 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: SPACING.md,
   },
-  cardTitle: { fontFamily: FONTS.bodySemi, fontSize: 14 },
-  cardMeta: { fontFamily: FONTS.body, fontSize: 12 },
+  cardTitle: TYPOGRAPHY.cardTitle,
+  cardMeta: TYPOGRAPHY.caption,
 
   /* Badge ladder */
   ladder: { flexDirection: 'row', justifyContent: 'space-between' },
@@ -535,7 +567,7 @@ const s = StyleSheet.create({
   medal: {
     width: MEDAL,
     height: MEDAL,
-    borderRadius: MEDAL / 2,
+    borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -545,52 +577,50 @@ const s = StyleSheet.create({
     bottom: -2,
     width: 18,
     height: 18,
-    borderRadius: 9,
+    borderRadius: RADIUS.full,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  medalName: { fontFamily: FONTS.bodySemi, fontSize: 12, marginTop: 8 },
-  medalCaption: { fontFamily: FONTS.body, fontSize: 10.5, marginTop: 2 },
+  medalName: { ...TYPOGRAPHY.captionStrong, marginTop: SPACING.sm },
+  medalCaption: { ...TYPOGRAPHY.caption, fontSize: 11, lineHeight: 14, marginTop: 2 },
 
   rule: { height: StyleSheet.hairlineWidth, marginVertical: SPACING.md },
   nextRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  nextTitle: { fontFamily: FONTS.bodySemi, fontSize: 13 },
-  nextMeta: { fontFamily: FONTS.body, fontSize: 12 },
-  nextSub: { fontFamily: FONTS.body, fontSize: 12, marginTop: 8 },
-  track: { height: 6, borderRadius: RADIUS.full, overflow: 'hidden', marginTop: 8 },
+  nextTitle: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi },
+  nextMeta: TYPOGRAPHY.caption,
+  nextSub: { ...TYPOGRAPHY.caption, marginTop: SPACING.sm },
+  track: { height: 6, borderRadius: RADIUS.full, overflow: 'hidden', marginTop: SPACING.sm },
   fill: { height: '100%', borderRadius: RADIUS.full },
 
   /* Contribution graph */
-  graphRow: { flexDirection: 'row', gap: 4 },
+  graphRow: { flexDirection: 'row', gap: SPACING.xs },
   graphBody: { flex: 1 },
   monthRow: { flexDirection: 'row', height: 16, overflow: 'visible' },
   monthText: { width: 32, position: 'absolute', left: 0, top: 0 },
-  axisText: { fontFamily: FONTS.body, fontSize: 10 },
+  axisText: { ...TYPOGRAPHY.micro, fontFamily: FONTS.body, letterSpacing: 0 },
   tile: { borderRadius: 3, borderWidth: StyleSheet.hairlineWidth },
   graphFoot: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    marginTop: 12,
+    marginTop: SPACING.sm + 4,
   },
-  caption: { fontFamily: FONTS.body, fontSize: 11.5, flexShrink: 1 },
-  legendRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  caption: { ...TYPOGRAPHY.caption, flexShrink: 1 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
   legendSq: { width: 10, height: 10, borderRadius: 2 },
-  legendText: { fontFamily: FONTS.body, fontSize: 10, marginHorizontal: 2 },
+  legendText: { ...TYPOGRAPHY.micro, fontFamily: FONTS.body, letterSpacing: 0, marginHorizontal: 2 },
 
   /* Section heading */
-  sectionRow: { marginTop: SPACING.xs },
-  sectionTitle: { ...TYPOGRAPHY.heading, fontSize: 16 },
+  sectionRow: { marginTop: SPACING.xs, marginBottom: 0 },
 
   /* Challenge rows */
-  challengeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 13 },
+  challengeRow: {},
+  challengeA11y: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm + 4 },
   chIcon: { width: 44, height: 44, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
   chBody: { flex: 1 },
-  chTitle: { fontFamily: FONTS.bodySemi, fontSize: 14 },
-  chSub: { fontFamily: FONTS.body, fontSize: 12, marginTop: 2 },
-  chTrack: { height: 5, borderRadius: RADIUS.full, overflow: 'hidden', marginTop: 9 },
-  chBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: RADIUS.full },
-  chBadgeText: { fontFamily: FONTS.bodyBold, fontSize: 10.5 },
+  chTitle: TYPOGRAPHY.cardTitle,
+  chSub: { ...TYPOGRAPHY.caption, marginTop: 2 },
+  chTrack: { height: 5, borderRadius: RADIUS.full, overflow: 'hidden', marginTop: SPACING.sm },
 });

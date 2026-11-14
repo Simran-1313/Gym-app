@@ -4,13 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FONTS, RADIUS } from '../../config/theme';
+import { FONTS, RADIUS, SPACING } from '../../config/theme';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { useConnectivity } from '../../services/network';
-import { LARGE_SCREEN_HEADER_HEIGHT } from './ScreenHeader';
+import { SCREEN_HEADER_HEIGHT } from './ScreenHeader';
+import { tabBarTop } from '../../hooks/useBottomSpace';
 
-/** Clears the 64pt floating tab bar plus its bottom offset. */
-const TAB_BAR_CLEARANCE = 84;
 const BACK_ONLINE_MS = 2200;
 
 interface Props {
@@ -59,8 +58,8 @@ export const ConnectivityBanner: React.FC<Props> = ({ aboveTabBar }) => {
       style={[
         styles.wrap,
         aboveTabBar
-          ? { bottom: Math.max(insets.bottom, 10) + TAB_BAR_CLEARANCE }
-          : { top: insets.top + LARGE_SCREEN_HEADER_HEIGHT + 8 },
+          ? { bottom: tabBarTop(insets.bottom) + SPACING.md }
+          : { top: insets.top + SCREEN_HEADER_HEIGHT + SPACING.sm },
       ]}
     >
       <Animated.View

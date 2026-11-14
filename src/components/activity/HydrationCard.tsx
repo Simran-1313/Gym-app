@@ -7,7 +7,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import { GlassCard } from '../ui/GlassCard';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { useActivity } from '../../context/ActivityContext';
-import { FONTS, MOTION, RADIUS, SPACING } from '../../config/theme';
+import { FONTS, ICON, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import {
   HYDRATION_DAY,
   expectedIntakeMl,
@@ -149,7 +149,7 @@ export const HydrationCard: React.FC = () => {
       <View style={s.head}>
         <View style={s.titleRow}>
           <View style={[s.icon, { backgroundColor: `${tint}1F` }]}>
-            <Ionicons name="water" size={13} color={tint} />
+            <Ionicons name="water" size={ICON.xs} color={tint} />
           </View>
           <Text style={[s.title, { color: colors.text }]}>Hydration</Text>
         </View>
@@ -191,7 +191,7 @@ export const HydrationCard: React.FC = () => {
       </View>
 
       <View style={s.statusRow}>
-        <Ionicons name={statusIcon} size={14} color={statusColor} />
+        <Ionicons name={statusIcon} size={ICON.xs} color={statusColor} />
         <Text style={[s.status, { color: colors.textSecondary }]} numberOfLines={2}>
           {status}
         </Text>
@@ -200,6 +200,7 @@ export const HydrationCard: React.FC = () => {
       <View style={s.btns}>
         <Pressable
           onPress={() => add(-250)}
+          accessibilityRole="button"
           disabled={totalMl <= 0}
           accessibilityLabel="Remove 250 millilitres"
           hitSlop={4}
@@ -213,12 +214,13 @@ export const HydrationCard: React.FC = () => {
             },
           ]}
         >
-          <Ionicons name="remove" size={18} color={colors.textSecondary} />
+          <Ionicons name="remove" size={ICON.md} color={colors.textSecondary} />
         </Pressable>
         {[250, 500].map((ml) => (
           <Pressable
             key={ml}
             onPress={() => add(ml)}
+            accessibilityRole="button"
             accessibilityLabel={`Add ${ml} millilitres`}
             style={({ pressed }) => [
               s.btn,
@@ -229,7 +231,7 @@ export const HydrationCard: React.FC = () => {
               },
             ]}
           >
-            <Ionicons name="add" size={17} color={tint} />
+            <Ionicons name="add" size={ICON.sm} color={tint} />
             <Text style={[s.btnText, { color: tint }]}>{ml} ml</Text>
           </Pressable>
         ))}
@@ -240,15 +242,15 @@ export const HydrationCard: React.FC = () => {
 
 const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   icon: { width: 24, height: 24, borderRadius: RADIUS.sm, alignItems: 'center', justifyContent: 'center' },
-  title: { fontFamily: FONTS.displaySemi, fontSize: 15, letterSpacing: -0.2 },
-  meta: { fontFamily: FONTS.bodyMedium, fontSize: 11.5, fontVariant: ['tabular-nums'] },
+  title: { ...TYPOGRAPHY.sectionTitle, fontSize: 15, lineHeight: 20 },
+  meta: { ...TYPOGRAPHY.caption, fontFamily: FONTS.bodyMedium, fontVariant: ['tabular-nums'] },
 
-  readout: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 10, marginBottom: 12 },
-  value: { fontFamily: FONTS.displayBold, fontSize: 28, letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
-  unit: { fontFamily: FONTS.bodySemi, fontSize: 14 },
-  goal: { fontFamily: FONTS.bodyMedium, fontSize: 13, fontVariant: ['tabular-nums'] },
+  readout: { flexDirection: 'row', alignItems: 'baseline', gap: SPACING.xs + 2, marginTop: SPACING.sm + 2, marginBottom: SPACING.sm + 4 },
+  value: { ...TYPOGRAPHY.metric, fontFamily: FONTS.displayBold, fontSize: 28, lineHeight: 34, fontVariant: ['tabular-nums'] },
+  unit: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi, fontSize: 14 },
+  goal: { ...TYPOGRAPHY.label, fontVariant: ['tabular-nums'] },
 
   trackWrap: { justifyContent: 'center' },
   track: { height: 10, borderRadius: RADIUS.full, overflow: 'hidden' },
@@ -257,20 +259,20 @@ const s = StyleSheet.create({
   goalTick: { position: 'absolute', width: 2, height: 16, borderRadius: 1 },
   paceMarker: { position: 'absolute', width: 2, height: 16, borderRadius: 1, opacity: 0.55 },
 
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
-  status: { flex: 1, fontFamily: FONTS.bodyMedium, fontSize: 12.5, lineHeight: 17 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs + 2, marginTop: SPACING.sm + 2 },
+  status: { ...TYPOGRAPHY.bodySm, fontFamily: FONTS.bodyMedium, flex: 1 },
 
-  btns: { flexDirection: 'row', gap: 10, marginTop: SPACING.md },
+  btns: { flexDirection: 'row', gap: SPACING.sm + 2, marginTop: SPACING.md },
   btn: {
     height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: SPACING.xs + 2,
     borderRadius: RADIUS.md,
     borderWidth: 1,
   },
   btnSquare: { width: 52 },
   btnWide: { flex: 1 },
-  btnText: { fontFamily: FONTS.bodySemi, fontSize: 13.5, fontVariant: ['tabular-nums'] },
+  btnText: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi, fontSize: 14, fontVariant: ['tabular-nums'] },
 });

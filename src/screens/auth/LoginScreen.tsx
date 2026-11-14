@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -7,7 +7,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
+  Pressable,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -24,7 +24,8 @@ import Svg, { Defs, LinearGradient as SvgLinearGradient, Polygon, RadialGradient
 
 import { useAuth } from '../../context/AuthContext';
 import { forgotPassword } from '../../services/auth.service';
-import { FONTS, INPUT, INPUT_LABEL, INPUT_TEXT, SPACING } from '../../config/theme';
+import { FONT_SIZE, FONTS, ICON, INPUT, INPUT_LABEL, INPUT_TEXT, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { userMessage } from '../../utils/userMessage';
 import { isValidHex } from '../../utils/color';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
 
@@ -113,6 +114,7 @@ export const LoginScreen: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState<'email' | 'password' | null>(null);
+  const passwordRef = useRef<TextInput>(null);
 
   // Tenant branding still applies pre-login — the gym is resolved before the
   // member signs in, so its accent should already be on the login screen.
@@ -146,7 +148,7 @@ export const LoginScreen: React.FC = () => {
     try {
       await login({ email: email.trim().toLowerCase(), password });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Login failed. Please try again.');
+      setError(userMessage(err, 'Couldn’t sign you in. Check your email and password and try again.'));
       triggerShake();
     } finally {
       setLoading(false);
@@ -187,7 +189,7 @@ export const LoginScreen: React.FC = () => {
     <View style={styles.root}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
@@ -236,6 +238,12 @@ export const LoginScreen: React.FC = () => {
                   keyboardType="email-address"
                   autoCapitalize="none"
                   autoCorrect={false}
+                  textContentType="emailAddress"
+                  autoComplete="email"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                  accessibilityLabel="Email"
                   editable={!loading}
                 />
               </View>
@@ -246,6 +254,7 @@ export const LoginScreen: React.FC = () => {
               <View style={[styles.inputWrap, { borderColor: fieldBorder('password') }]}>
                 <Ionicons name="lock-closed-outline" size={INPUT.iconSize} color={INK.dim} />
                 <TextInput
+                  ref={passwordRef}
                   style={styles.input}
                   value={password}
                   onChangeText={setPassword}
@@ -255,13 +264,16 @@ export const LoginScreen: React.FC = () => {
                   placeholderTextColor={INK.dim}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
+                  textContentType="password"
+                  autoComplete="current-password"
+                  accessibilityLabel="Password"
                   onSubmitEditing={handleLogin}
                   returnKeyType="done"
                   editable={!loading}
                 />
-                <TouchableOpacity
+                <Pressable
                   onPress={() => setShowPassword((v) => !v)}
-                  style={styles.eyeBtn}
+                  style={({ pressed }) => [styles.eyeBtn, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 >
@@ -270,29 +282,47 @@ export const LoginScreen: React.FC = () => {
                     size={INPUT.iconSize}
                     color={INK.dim}
                   />
-                </TouchableOpacity>
+                </Pressable>
               </View>
             </View>
 
-            <TouchableOpacity onPress={handleForgot} style={styles.links} hitSlop={8}>
+            <Pressable
+              onPress={handleForgot}
+              style={({ pressed }) => [styles.links, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
               <Text style={[styles.linkText, { color: accent }]}>Forgot password?</Text>
-            </TouchableOpacity>
+            </Pressable>
 
             {error ? (
-              <Animated.View entering={FadeIn.duration(180)} style={styles.errorBox}>
-                <Ionicons name="alert-circle-outline" size={16} color={INK.danger} />
+              <Animated.View
+                entering={FadeIn.duration(180)}
+                style={styles.errorBox}
+                accessibilityRole="alert"
+                accessibilityLiveRegion="assertive"
+              >
+                <Ionicons name="alert-circle-outline" size={ICON.sm} color={INK.danger} />
                 <Text style={styles.errorText}>{error}</Text>
               </Animated.View>
             ) : null}
 
-            <AnimatedButton label="Log In" onPress={handleLogin} loading={loading} />
+            <AnimatedButton
+              label="Log In"
+              onPress={handleLogin}
+              loading={loading}
+              statusLabels={{ pending: 'Logging in…', slow: 'Still logging in…' }}
+            />
 
-            <Text style={styles.foot}>
-              First time here?{' '}
-              <Text style={[styles.footLink, { color: accent }]} onPress={handleFirstTime}>
-                Set up your profile
-              </Text>
-            </Text>
+            <View style={styles.footRow}>
+              <Text style={styles.foot}>First time here?</Text>
+              <Pressable
+                onPress={handleFirstTime}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.footLinkBtn, pressed && styles.pressed]}
+              >
+                <Text style={[styles.footLink, { color: accent }]}>Set up your profile</Text>
+              </Pressable>
+            </View>
 
             <Text style={styles.poweredBy}>Powered by Clasendra</Text>
           </Animated.View>
@@ -312,14 +342,14 @@ const styles = StyleSheet.create({
   tenantMark: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: RADIUS.md,
     backgroundColor: 'rgba(199,255,74,0.14)',
     borderWidth: 1,
     borderColor: 'rgba(199,255,74,0.3)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tenantMarkText: { fontFamily: FONTS.bodyExtra, fontSize: 16, color: INK.lime },
+  tenantMarkText: { ...TYPOGRAPHY.sheetTitle, color: INK.lime },
   wordmark: {
     fontFamily: FONTS.bodyExtra,
     fontSize: 17,
@@ -328,7 +358,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     textAlign: 'center',
   },
-  tagline: { fontFamily: FONTS.body, fontSize: 12, color: INK.muted },
+  tagline: { ...TYPOGRAPHY.caption, color: INK.muted },
 
   // Pulled up over the scene with a large top radius, per .login-body.
   body: {
@@ -337,14 +367,14 @@ const styles = StyleSheet.create({
     backgroundColor: INK.bg,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 20,
+    paddingHorizontal: SPACING.gutter,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.md + 4,
   },
-  title: { fontFamily: FONTS.bodyExtra, fontSize: 22, color: INK.text, marginBottom: 4 },
-  sub: { fontFamily: FONTS.body, fontSize: 14, lineHeight: 20, color: INK.muted, marginBottom: 24 },
+  title: { ...TYPOGRAPHY.title, color: INK.text, marginBottom: SPACING.xs },
+  sub: { ...TYPOGRAPHY.body, fontSize: 14, lineHeight: 20, color: INK.muted, marginBottom: SPACING.lg },
 
-  field: { marginBottom: 16 },
+  field: { marginBottom: SPACING.md },
   fieldLabel: {
     ...INPUT_LABEL,
     color: INK.muted,
@@ -372,31 +402,35 @@ const styles = StyleSheet.create({
     marginRight: -(INPUT.hitTarget - INPUT.iconSize) / 2,
   },
 
-  links: { alignSelf: 'flex-end', marginTop: -2, marginBottom: 20, paddingVertical: 4 },
-  linkText: { fontFamily: FONTS.bodySemi, fontSize: 13, color: INK.lime },
+  // 44pt target; the negative margin keeps the text where it always sat.
+  links: { alignSelf: 'flex-end', minHeight: INPUT.hitTarget, justifyContent: 'center', marginTop: -12, marginBottom: SPACING.sm },
+  linkText: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi, color: INK.lime },
+  pressed: { opacity: 0.6 },
 
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     backgroundColor: 'rgba(255,90,95,0.1)',
     borderWidth: 1,
     borderColor: 'rgba(255,90,95,0.25)',
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    marginBottom: 16,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.md - 2,
+    paddingVertical: SPACING.sm + 2,
+    marginBottom: SPACING.md,
   },
-  errorText: { flex: 1, fontFamily: FONTS.body, fontSize: 13, lineHeight: 18, color: INK.danger },
+  errorText: { ...TYPOGRAPHY.bodySm, flex: 1, color: INK.danger },
 
-  foot: { textAlign: 'center', fontFamily: FONTS.body, fontSize: 13, color: INK.muted, marginTop: 20 },
-  footLink: { fontFamily: FONTS.bodySemi, color: INK.lime },
+  footRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', marginTop: SPACING.sm },
+  foot: { ...TYPOGRAPHY.label, fontFamily: FONTS.body, color: INK.muted },
+  footLinkBtn: { minHeight: INPUT.hitTarget, justifyContent: 'center', paddingHorizontal: SPACING.xs },
+  footLink: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi, color: INK.lime },
   poweredBy: {
     textAlign: 'center',
     fontFamily: FONTS.body,
-    fontSize: 11,
+    fontSize: FONT_SIZE.xs,
     color: INK.dim,
-    marginTop: 14,
+    marginTop: SPACING.sm,
     letterSpacing: 0.4,
   },
 });

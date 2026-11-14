@@ -3,7 +3,6 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   FadeInUp,
   interpolateColor,
@@ -17,12 +16,18 @@ import { useAuth } from '../../context/AuthContext';
 import { getProfile } from '../../services/member.service';
 import { getMembership } from '../../services/subscription.service';
 import { GoalsSheet } from '../../components/activity/GoalsSheet';
-import { FONTS, MOTION, RADIUS, SPACING } from '../../config/theme';
+import { ICON, INPUT, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { IconButton } from '../../components/ui/IconButton';
+import { Skeleton, SkeletonBlock } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { RootStackParams } from '../../navigation/AppNavigator';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
+import { AnimatedButton } from '../../components/ui/AnimatedButton';
+import { StatusPill } from '../../components/ui/StatusPill';
 import { GlassOverlay } from '../../components/ui/GlassOverlay';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { FitnessAvatar } from '../../components/ui/FitnessAvatar';
@@ -45,9 +50,9 @@ const SettingsRow: React.FC<{
 
   const body = (
     <>
-      <Ionicons name={icon} size={18} color={colors.textMuted} />
+      <Ionicons name={icon} size={ICON.md} color={colors.textMuted} />
       <Text style={[s.settingsLabel, { color: colors.text }]}>{label}</Text>
-      {right ?? <Ionicons name="chevron-forward" size={14} color={colors.textFaint} />}
+      {right ?? <Ionicons name="chevron-forward" size={ICON.xs} color={colors.textFaint} />}
     </>
   );
 
@@ -65,6 +70,8 @@ const SettingsRow: React.FC<{
         onPress();
       }}
       style={({ pressed }) => [...rowStyle, pressed && { opacity: 0.6 }]}
+      accessibilityRole="button"
+      accessibilityLabel={label}
     >
       {body}
     </Pressable>
@@ -72,7 +79,11 @@ const SettingsRow: React.FC<{
 };
 
 /** `.toggle-switch` — 44×26 track, 20px knob sliding 18px on a spring. */
-const ToggleSwitch: React.FC<{ value: boolean; onToggle: () => void }> = ({ value, onToggle }) => {
+const ToggleSwitch: React.FC<{ value: boolean; onToggle: () => void; accessibilityLabel: string }> = ({
+  value,
+  onToggle,
+  accessibilityLabel,
+}) => {
   const colors = useThemeColors();
   const x = useSharedValue(value ? 18 : 0);
 
@@ -96,6 +107,7 @@ const ToggleSwitch: React.FC<{ value: boolean; onToggle: () => void }> = ({ valu
         onToggle();
       }}
       accessibilityRole="switch"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value }}
       hitSlop={9}
     >
@@ -107,16 +119,22 @@ const ToggleSwitch: React.FC<{ value: boolean; onToggle: () => void }> = ({ valu
 };
 
 /** `.metric-tile` — label over value, no icon. */
-const MetricTile: React.FC<{ label: string; value: string; valueColor?: string; small?: boolean }> = ({
-  label, value, valueColor, small,
+const MetricTile: React.FC<{ label: string; value: string; valueColor?: string; small?: boolean; loading?: boolean }> = ({
+  label, value, valueColor, small, loading,
 }) => {
   const colors = useThemeColors();
   return (
     <GlassCard style={s.metricTile} innerStyle={s.metricTileInner}>
       <Text style={[s.mtLabel, { color: colors.textMuted }]}>{label}</Text>
-      <Text style={[s.mtValue, small && s.mtValueSmall, { color: valueColor ?? colors.text }]} numberOfLines={1}>
-        {value}
-      </Text>
+      {loading ? (
+        <Skeleton style={s.mtSkeleton}>
+          <SkeletonBlock width="60%" height={20} />
+        </Skeleton>
+      ) : (
+        <Text style={[s.mtValue, small && s.mtValueSmall, { color: valueColor ?? colors.text }]} numberOfLines={1}>
+          {value}
+        </Text>
+      )}
     </GlassCard>
   );
 };
@@ -135,13 +153,15 @@ const bmiOf = (weightKg?: number, heightCm?: number): number | null => {
 
 export const ProfileScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('tab');
   const { user, logout, theme, toggleTheme, hasFeature } = useAuth();
   const isDark = theme === 'dark';
   const colors = useThemeColors();
 
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  // False until the first read settles — tiles show placeholders, not "—".
+  const [profileLoaded, setProfileLoaded] = useState(false);
 
   const [planName, setPlanName] = useState<string | null>(null);
   const [goalsOpen, setGoalsOpen] = useState(false);
@@ -162,9 +182,10 @@ export const ProfileScreen: React.FC = () => {
       })
       .catch((err: unknown) => {
         if (!hasProfile.current) {
-          setProfileError(err instanceof Error ? err.message : 'Failed to load profile');
+          setProfileError(userMessage(err, 'Your body metrics didn’t load. Check your connection and try again.'));
         }
-      });
+      })
+      .finally(() => setProfileLoaded(true));
   }, []);
 
   // Tabs stay mounted, so a load-once screen kept showing whatever it read
@@ -196,6 +217,7 @@ export const ProfileScreen: React.FC = () => {
   };
 
   const handleLogout = async () => {
+    if (loggingOut) return;
     setLoggingOut(true);
     try {
       await logout();
@@ -256,20 +278,13 @@ export const ProfileScreen: React.FC = () => {
         title="Profile"
         variant="large"
         right={
-          <Pressable
-            onPress={openEdit}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Edit profile"
-          >
-            <Ionicons name="create-outline" size={22} color={colors.text} />
-          </Pressable>
+          <IconButton icon="create-outline" size="lg" color={colors.text} accessibilityLabel="Edit profile" onPress={openEdit} />
         }
       />
 
       <ScrollView
         style={s.root}
-        contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 110 }]}
+        contentContainerStyle={[s.content, { paddingBottom: bottomSpace }]}
         showsVerticalScrollIndicator={false}
       >
             {/* ── Member card ── */}
@@ -286,11 +301,13 @@ export const ProfileScreen: React.FC = () => {
                   />
                 </View>
                 <View style={s.flex1}>
-                  <View style={[s.tierBadge, { backgroundColor: colors.primarySoft }]}>
-                    <Text style={[s.tierBadgeText, { color: colors.primary }]} numberOfLines={1}>
-                      {(planName ?? 'Member').toUpperCase()}
-                    </Text>
-                  </View>
+                  <StatusPill
+                    label={planName ?? 'Member'}
+                    caps
+                    color={colors.primary}
+                    wash={colors.primarySoft}
+                    style={s.tierBadge}
+                  />
                   <Text style={[s.memberName, { color: colors.text }]} numberOfLines={1}>
                     {user?.name ?? 'Member'}
                   </Text>
@@ -313,10 +330,10 @@ export const ProfileScreen: React.FC = () => {
               />
             ) : (
               <Animated.View entering={FadeInUp.duration(340).delay(70)} style={s.metricsGrid}>
-                <MetricTile label="Weight" value={profile?.weight ? `${profile.weight} kg` : '—'} />
-                <MetricTile label="Height" value={profile?.height ? `${profile.height} cm` : '—'} />
-                <MetricTile label="BMI" value={bmi != null ? String(bmi) : '—'} valueColor={bmiColor} />
-                <MetricTile label="Goal" value={goalLabel(profile?.fitnessGoal)} small />
+                <MetricTile loading={!profileLoaded} label="Weight" value={profile?.weight ? `${profile.weight} kg` : '—'} />
+                <MetricTile loading={!profileLoaded} label="Height" value={profile?.height ? `${profile.height} cm` : '—'} />
+                <MetricTile loading={!profileLoaded} label="BMI" value={bmi != null ? String(bmi) : '—'} valueColor={bmiColor} />
+                <MetricTile loading={!profileLoaded} label="Goal" value={goalLabel(profile?.fitnessGoal)} small />
               </Animated.View>
             )}
 
@@ -348,23 +365,20 @@ export const ProfileScreen: React.FC = () => {
             <SettingsRow
               icon={isDark ? 'moon-outline' : 'sunny-outline'}
               label="Dark Mode"
-              right={<ToggleSwitch value={isDark} onToggle={toggleTheme} />}
+              right={<ToggleSwitch value={isDark} onToggle={toggleTheme} accessibilityLabel="Dark Mode" />}
             />
           </GlassCard>
         </Animated.View>
 
         {/* ── Log out ── */}
-        <Pressable
+        <AnimatedButton
+          label="Log Out"
+          variant="ghost"
           onPress={() => setShowLogoutConfirm(true)}
-          style={({ pressed }) => [
-            s.logoutBtn,
-            { backgroundColor: `${colors.danger}1F`, borderColor: `${colors.danger}4D` },
-            pressed && { opacity: 0.7 },
-          ]}
-          accessibilityRole="button"
-        >
-          <Text style={[s.logoutText, { color: colors.danger }]}>Log Out</Text>
-        </Pressable>
+          disabled={loggingOut}
+          palette={{ fill: `${colors.danger}1F`, border: `${colors.danger}4D`, text: colors.danger }}
+          style={s.logout}
+        />
 
         <Text style={[s.poweredBy, { color: colors.textFaint }]}>Powered by Clasendra</Text>
       </ScrollView>
@@ -376,32 +390,38 @@ export const ProfileScreen: React.FC = () => {
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingHorizontal: 18, paddingTop: 12, gap: 12 },
+  content: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.md - 4, gap: SPACING.md - 4 },
   flex1: { flex: 1 },
 
-
   // Member card
-  memberCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 20 },
+  memberCard: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md - 2, padding: SPACING.gutter },
   avatarSlot: { width: 64, height: 64 },
-  tierBadge: { alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 3, borderRadius: RADIUS.full, marginBottom: 6 },
-  tierBadgeText: { fontSize: 10, fontFamily: FONTS.bodyBold, letterSpacing: 0.3 },
-  memberName: { fontSize: 16, fontFamily: FONTS.bodyExtra },
-  memberId: { fontSize: 11, marginTop: 2 },
+  tierBadge: { marginBottom: SPACING.xs + 2 },
+  memberName: TYPOGRAPHY.sheetTitle,
+  memberId: { ...TYPOGRAPHY.caption, marginTop: 2 },
 
   // Metrics
-  metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm + 2 },
   metricTile: { width: '48%', flexGrow: 1 },
-  metricTileInner: { padding: 14 },
-  mtLabel: { fontSize: 10, fontFamily: FONTS.bodySemi, textTransform: 'uppercase', letterSpacing: 0.4 },
-  mtValue: { fontSize: 19, fontFamily: FONTS.bodyExtra, marginTop: 6 },
-  mtValueSmall: { fontSize: 14 },
+  metricTileInner: { padding: SPACING.md - 2 },
+  mtLabel: { ...TYPOGRAPHY.micro, textTransform: 'uppercase', letterSpacing: 0.4 },
+  mtValue: { ...TYPOGRAPHY.title, marginTop: SPACING.xs + 2 },
+  mtValueSmall: { ...TYPOGRAPHY.cardTitle, fontFamily: TYPOGRAPHY.sheetTitle.fontFamily },
+  mtSkeleton: { marginTop: SPACING.sm, height: 28, justifyContent: 'center' },
 
   // Settings
-  settingsCard: { paddingHorizontal: 15, paddingVertical: 0 },
-  settingsRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 15, paddingHorizontal: 4 },
-  settingsLabel: { flex: 1, fontSize: 13.5, fontFamily: FONTS.bodyMedium },
+  settingsCard: { paddingHorizontal: SPACING.md, paddingVertical: 0 },
+  settingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md - 2,
+    minHeight: INPUT.hitTarget + 4,
+    paddingVertical: SPACING.md - 2,
+    paddingHorizontal: SPACING.xs,
+  },
+  settingsLabel: { ...TYPOGRAPHY.body, flex: 1, fontFamily: TYPOGRAPHY.label.fontFamily },
 
-  track: { width: 44, height: 26, borderRadius: 14, padding: 3, justifyContent: 'center' },
+  track: { width: 44, height: 26, borderRadius: RADIUS.full, padding: 3, justifyContent: 'center' },
   knob: {
     width: 20,
     height: 20,
@@ -414,14 +434,7 @@ const s = StyleSheet.create({
     elevation: 2,
   },
 
-  logoutBtn: {
-    borderWidth: 1,
-    borderRadius: RADIUS.full,
-    paddingVertical: 13,
-    alignItems: 'center',
-    marginTop: SPACING.xs,
-  },
-  logoutText: { fontSize: 13, fontFamily: FONTS.bodyBold },
+  logout: { marginTop: SPACING.xs },
 
-  poweredBy: { fontSize: 10, textAlign: 'center', marginTop: 16, letterSpacing: 0.4 },
+  poweredBy: { ...TYPOGRAPHY.micro, textAlign: 'center', marginTop: SPACING.md },
 });

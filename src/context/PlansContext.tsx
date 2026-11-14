@@ -1,3 +1,4 @@
+import { userMessage } from '../utils/userMessage';
 import React, {
   createContext,
   useCallback,
@@ -113,7 +114,8 @@ async function fetchLatest(type: PlanType): Promise<AiPlan | null> {
   return meta ? getAiPlan(meta.id) : null;
 }
 
-const messageOf = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+// Runtime/library text never reaches the plan screens; API errors keep their reviewed copy.
+const messageOf = (err: unknown, fallback: string) => userMessage(err, fallback);
 
 export const PlansProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();

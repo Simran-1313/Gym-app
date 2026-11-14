@@ -1,24 +1,16 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInUp, ReduceMotion } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
+import { CONTENT_EXIT, DURATION, EASING } from '../../config/motion';
 import {
   CHAT_EMOJI_GROUPS,
   EmojiGroup,
   getRecentEmojis,
   saveRecentEmoji,
 } from '../../constants/chatEmojis';
-import { BLUR, DARK_COLORS, FONT_SIZE, FONTS, INPUT_TEXT, LIGHT_COLORS, RADIUS, SEARCH, SPACING } from '../../config/theme';
+import { BLUR, DARK_COLORS, ICON, LIGHT_COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 
 interface Props {
   visible: boolean;
@@ -30,28 +22,20 @@ interface Props {
 const EMOJI_SIZE = 38;
 const NUM_COLS = 8;
 
+/** Opens with a short timed rise from the composer — no spring. */
+const PANEL_ENTER = FadeInUp.duration(DURATION.sheetIn).easing(EASING.enter).reduceMotion(ReduceMotion.System);
+
+/**
+ * Emoji popover above the chat composer. The host (ChatRoom) owns dismissal:
+ * a tap-outside layer behind it and Android back both call `onClose`.
+ *
+ * There is no text search: the emoji data has no keywords, so typing "smile"
+ * could never match anything — a field that can't work is worse than none.
+ */
 export const EmojiPicker: React.FC<Props> = ({ visible, onClose, onSelect, isDark }) => {
   const colors = isDark ? DARK_COLORS : LIGHT_COLORS;
   const [activeTab, setActiveTab] = useState('smileys');
-  const [search, setSearch] = useState('');
   const [recentEmojis, setRecentEmojis] = useState<string[]>(() => getRecentEmojis());
-  const slideAnim = useRef(new Animated.Value(0)).current;
-  const prevVisible = useRef(false);
-
-  if (visible !== prevVisible.current) {
-    prevVisible.current = visible;
-    if (visible) {
-      setSearch('');
-      Animated.spring(slideAnim, {
-        toValue: 1,
-        useNativeDriver: true,
-        tension: 80,
-        friction: 10,
-      }).start();
-    } else {
-      slideAnim.setValue(0);
-    }
-  }
 
   const handleSelect = useCallback((emoji: string) => {
     const updated = saveRecentEmoji(emoji);
@@ -62,32 +46,24 @@ export const EmojiPicker: React.FC<Props> = ({ visible, onClose, onSelect, isDar
   const allGroups = useMemo((): EmojiGroup[] => {
     if (recentEmojis.length === 0) return [...CHAT_EMOJI_GROUPS];
     return [
-      { id: 'recent', label: 'Recent', icon: '⏱️', emojis: recentEmojis as string[] as readonly string[] },
+      { id: 'recent', label: 'Recent', icon: '', emojis: recentEmojis as string[] as readonly string[] },
       ...CHAT_EMOJI_GROUPS,
     ];
   }, [recentEmojis]);
 
-  const searchResults = useMemo(() => {
-    if (!search.trim()) return null;
-    return CHAT_EMOJI_GROUPS.flatMap((g) => [...g.emojis]).filter((e) =>
-      e.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [search]);
-
-  const activeGroup = allGroups.find((g) => g.id === activeTab);
-  const displayEmojis = searchResults ?? activeGroup?.emojis ?? [];
+  const activeGroup = allGroups.find((g) => g.id === activeTab) ?? allGroups[0];
+  const displayEmojis = activeGroup?.emojis ?? [];
 
   if (!visible) return null;
 
-  const translateY = slideAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [20, 0],
-  });
-  const opacity = slideAnim;
-
   return (
-    <Animated.View style={[styles.wrap, { opacity, transform: [{ translateY }] }]}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+    <Animated.View
+      entering={PANEL_ENTER}
+      exiting={CONTENT_EXIT}
+      style={styles.wrap}
+      accessibilityViewIsModal
+      accessibilityLabel="Emoji picker"
+    >
       <View style={styles.panel}>
         <BlurView
           {...(isDark ? BLUR.dark : BLUR.light)}
@@ -97,71 +73,47 @@ export const EmojiPicker: React.FC<Props> = ({ visible, onClose, onSelect, isDar
           backgroundColor: isDark ? 'rgba(18,18,22,0.92)' : 'rgba(248,248,252,0.94)',
           borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)',
         }]}>
-          {/* Search */}
-          <View style={[styles.searchRow, {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)',
-            borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)',
-          }]}>
-            <Ionicons name="search-outline" size={SEARCH.iconSize} color={colors.textMuted} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search emoji…"
-              placeholderTextColor={colors.textMuted}
-              style={[styles.searchInput, { color: colors.text }]}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {search.length > 0 && (
-              <TouchableOpacity onPress={() => setSearch('')} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                <Ionicons name="close-circle" size={SEARCH.iconSize} color={colors.textMuted} />
-              </TouchableOpacity>
-            )}
-          </View>
-
           {/* Category tabs */}
-          {!search && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.tabsScroll}
-              contentContainerStyle={styles.tabsContent}
-              keyboardShouldPersistTaps="always"
-            >
-              {allGroups.map((group) => {
-                const isActive = group.id === activeTab;
-                return (
-                  <TouchableOpacity
-                    key={group.id}
-                    onPress={() => setActiveTab(group.id)}
-                    style={[
-                      styles.tab,
-                      isActive && { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)' },
-                    ]}
-                    activeOpacity={0.7}
-                  >
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.tabsScroll}
+            contentContainerStyle={styles.tabsContent}
+            keyboardShouldPersistTaps="always"
+            accessibilityRole="tablist"
+          >
+            {allGroups.map((group) => {
+              const isActive = group.id === activeGroup?.id;
+              return (
+                <Pressable
+                  key={group.id}
+                  onPress={() => setActiveTab(group.id)}
+                  style={({ pressed }) => [
+                    styles.tab,
+                    isActive && { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)' },
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="tab"
+                  accessibilityLabel={group.label}
+                  accessibilityState={{ selected: isActive }}
+                >
+                  {group.id === 'recent' ? (
+                    <Ionicons name="time-outline" size={ICON.md} color={colors.textMuted} />
+                  ) : (
                     <Text style={styles.tabIcon}>{group.icon}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
+                  )}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-          {/* Section header */}
-          {!search && (
-            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-              {activeGroup?.label ?? ''}
-            </Text>
-          )}
-          {search && searchResults !== null && (
-            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-              {searchResults.length > 0 ? `${searchResults.length} results` : 'No matches'}
-            </Text>
-          )}
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]} accessibilityRole="header">
+            {(activeGroup?.label ?? '').toUpperCase()}
+          </Text>
 
           {/* Grid */}
           <FlatList
-            key={`${activeTab}-${search}`}
+            key={activeGroup?.id}
             data={displayEmojis as string[]}
             keyExtractor={(item, i) => `${item}-${i}`}
             numColumns={NUM_COLS}
@@ -170,19 +122,15 @@ export const EmojiPicker: React.FC<Props> = ({ visible, onClose, onSelect, isDar
             style={styles.grid}
             contentContainerStyle={styles.gridContent}
             renderItem={({ item }) => (
-              <TouchableOpacity
+              <Pressable
                 onPress={() => handleSelect(item)}
-                style={styles.emojiBtn}
-                activeOpacity={0.55}
+                style={({ pressed }) => [styles.emojiBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={item}
               >
                 <Text style={styles.emoji}>{item}</Text>
-              </TouchableOpacity>
+              </Pressable>
             )}
-            ListEmptyComponent={
-              <View style={styles.emptyWrap}>
-                <Text style={[styles.emptyText, { color: colors.textMuted }]}>No emoji found</Text>
-              </View>
-            }
           />
         </View>
       </View>
@@ -196,12 +144,12 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: '100%',
-    marginBottom: 6,
+    marginBottom: SPACING.xs + 2,
     zIndex: 50,
   },
   panel: {
-    marginHorizontal: 8,
-    borderRadius: 20,
+    marginHorizontal: SPACING.sm,
+    borderRadius: RADIUS.lg,
     overflow: 'hidden',
     height: 320,
     shadowColor: '#000',
@@ -213,55 +161,42 @@ const styles = StyleSheet.create({
   panelInner: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 20,
+    borderRadius: RADIUS.lg,
     overflow: 'hidden',
   },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 10,
-    marginTop: 10,
-    marginBottom: 8,
-    paddingHorizontal: SEARCH.paddingHorizontal,
-    height: SEARCH.height,
-    borderRadius: SEARCH.radius,
-    borderWidth: 1,
-  },
-  searchInput: { ...INPUT_TEXT, fontSize: SEARCH.fontSize },
+  pressed: { opacity: 0.55 },
   tabsScroll: {
     flexGrow: 0,
-    marginBottom: 4,
+    marginTop: SPACING.xs + 2,
+    marginBottom: SPACING.xs,
   },
   tabsContent: {
-    paddingHorizontal: 8,
+    paddingHorizontal: SPACING.sm,
     gap: 2,
     alignItems: 'center',
   },
+  // 44pt targets.
   tab: {
-    width: 36,
-    height: 32,
-    borderRadius: 8,
+    width: 44,
+    height: 44,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabIcon: {
-    fontSize: 18,
-    lineHeight: 22,
+    fontSize: 20,
+    lineHeight: 24,
   },
   sectionLabel: {
-    fontSize: 10,
-    fontFamily: FONTS.bodyBold,
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-    paddingHorizontal: 14,
-    paddingBottom: 4,
+    ...TYPOGRAPHY.eyebrow,
+    paddingHorizontal: SPACING.md - 2,
+    paddingBottom: SPACING.xs,
   },
   grid: {
     flex: 1,
   },
   gridContent: {
-    paddingHorizontal: 8,
+    paddingHorizontal: SPACING.sm,
     paddingBottom: SPACING.md,
   },
   emojiBtn: {
@@ -271,19 +206,12 @@ const styles = StyleSheet.create({
     height: EMOJI_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
+    borderRadius: RADIUS.sm,
     margin: 1,
   },
   emoji: {
     fontSize: 22,
     lineHeight: 26,
     textAlign: 'center',
-  },
-  emptyWrap: {
-    paddingVertical: 24,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontSize: FONT_SIZE.xs,
   },
 });

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
@@ -10,13 +9,17 @@ import { GlassCard } from '../../components/ui/GlassCard';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
 import { AnimatedChip } from '../../components/ui/AnimatedChip';
 import { GlassInput } from '../../components/ui/GlassInput';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { Skeleton, SkeletonBlock, SkeletonRows } from '../../components/ui/SkeletonLoader';
+import { StatusPill } from '../../components/ui/StatusPill';
+import { SectionLabel } from '../../components/ui/SectionLabel';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
 import { GlassOverlay } from '../../components/ui/GlassOverlay';
 import { StaggerItem } from '../../components/ui/StaggerItem';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import type { ThemeColors } from '../../config/theme';
-import { FONT_SIZE, FONTS, RADIUS, SPACING } from '../../config/theme';
+import { FONTS, ICON, INPUT, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import {
   cancelFreezeRequest,
   getInvoices,
@@ -69,11 +72,11 @@ const STATUS_LABEL: Record<MemberSubscription['status'], string> = {
   CANCELLED: 'Cancelled',
 };
 
-const installmentChip = (i: Installment, colors: ThemeColors) => {
-  if (i.status === 'PAID') return { label: 'Paid', color: colors.success };
-  if (i.isOverdue) return { label: 'Overdue', color: colors.danger };
-  if (i.paidAmount > 0) return { label: 'Part paid', color: colors.warning };
-  return { label: 'Due', color: colors.textMuted };
+const installmentChip = (i: Installment): { label: string; tone: 'success' | 'danger' | 'warning' | 'muted' } => {
+  if (i.status === 'PAID') return { label: 'Paid', tone: 'success' };
+  if (i.isOverdue) return { label: 'Overdue', tone: 'danger' };
+  if (i.paidAmount > 0) return { label: 'Part paid', tone: 'warning' };
+  return { label: 'Due', tone: 'muted' };
 };
 
 const START_OPTIONS = [
@@ -85,7 +88,7 @@ const DAY_OPTIONS = [7, 14, 21, 30];
 
 export const MembershipScreen: React.FC = () => {
   const colors = useThemeColors();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const nav = useNavigation();
 
   const [loading, setLoading] = useState(true);
@@ -115,7 +118,7 @@ export const MembershipScreen: React.FC = () => {
       setInvoices(inv?.invoices ?? []);
       setPlans(pl ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load your membership');
+      setError(userMessage(err, 'Your membership didn’t load. Check your connection and try again.'));
     }
   }, []);
 
@@ -146,7 +149,7 @@ export const MembershipScreen: React.FC = () => {
       setFreezeReason('');
       await load();
     } catch (err) {
-      Alert.alert('Request not sent', err instanceof Error ? err.message : 'Try again in a moment.');
+      Alert.alert('Request not sent', userMessage(err, 'Couldn’t reach the gym. Your request wasn’t sent — try again in a moment.'));
     } finally {
       setSending(false);
     }
@@ -158,7 +161,7 @@ export const MembershipScreen: React.FC = () => {
       await cancelFreezeRequest(id);
       await load();
     } catch (err) {
-      Alert.alert('Couldn’t withdraw', err instanceof Error ? err.message : 'Try again in a moment.');
+      Alert.alert('Request not withdrawn', userMessage(err, 'Couldn’t reach the gym. Your freeze request is unchanged — try again in a moment.'));
     } finally {
       setWithdrawing(false);
     }
@@ -170,7 +173,12 @@ export const MembershipScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         {header}
-        <LoadingSpinner fullScreen />
+        <Skeleton style={s.skeleton}>
+          <SkeletonBlock height={150} radius={RADIUS.lg} />
+          <SkeletonBlock width={90} height={11} />
+          <SkeletonBlock height={110} radius={RADIUS.lg} />
+        </Skeleton>
+        <SkeletonRows count={3} style={s.skeletonRows} />
       </AnimatedScreen>
     );
   }
@@ -179,6 +187,7 @@ export const MembershipScreen: React.FC = () => {
     return (
       <AnimatedScreen>
         {header}
+        <View style={s.errorWrap}>
         <EmptyState
           icon="warning-outline"
           title="Couldn’t load your membership"
@@ -189,6 +198,7 @@ export const MembershipScreen: React.FC = () => {
             load().finally(() => setLoading(false));
           }}
         />
+        </View>
       </AnimatedScreen>
     );
   }
@@ -208,7 +218,7 @@ export const MembershipScreen: React.FC = () => {
       {header}
       <ScrollView
         style={s.root}
-        contentContainerStyle={{ paddingTop: SPACING.md, paddingBottom: insets.bottom + 110, paddingHorizontal: 16, gap: 14 }}
+        contentContainerStyle={[s.content, { paddingBottom: bottomSpace }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       >
         {/* ── Plan ── */}
@@ -216,27 +226,14 @@ export const MembershipScreen: React.FC = () => {
           <StaggerItem index={index++}>
             <GlassCard elevated innerStyle={s.planCard}>
               <View style={s.planTop}>
-                <View style={{ flex: 1 }}>
-                  <View style={[s.tierBadge, { backgroundColor: `${colors.primary}1F` }]}>
-                    <Text style={[s.tierBadgeText, { color: colors.primary }]} numberOfLines={1}>
-                      {sub.planName.toUpperCase()}
-                    </Text>
-                  </View>
+                <View style={s.flex1}>
+                  <StatusPill label={sub.planName.toUpperCase()} tone="primary" style={s.tierBadge} />
                   <Text style={[s.priceText, { color: colors.text }]}>
                     {rupees(sub.agreedAmount)}
                     <Text style={[s.priceUnit, { color: colors.textMuted }]}> · {termLabel(sub)}</Text>
                   </Text>
                 </View>
-                <View
-                  style={[
-                    s.statusPill,
-                    { backgroundColor: `${sub.status === 'ACTIVE' ? colors.success : colors.warning}1F` },
-                  ]}
-                >
-                  <Text style={[s.statusPillText, { color: sub.status === 'ACTIVE' ? colors.success : colors.warning }]}>
-                    {STATUS_LABEL[sub.status]}
-                  </Text>
-                </View>
+                <StatusPill label={STATUS_LABEL[sub.status]} tone={sub.status === 'ACTIVE' ? 'success' : 'warning'} />
               </View>
 
               <View style={[s.track, { backgroundColor: colors.cardPressed }]}>
@@ -273,10 +270,10 @@ export const MembershipScreen: React.FC = () => {
         {/* ── Dues ── */}
         {sub && (sub.balanceDue > 0 || sub.installments.length > 1) ? (
           <StaggerItem index={index++}>
-            <Text style={[s.sectionTitle, { color: colors.text }]}>Payments</Text>
-            <GlassCard innerStyle={{ gap: 12 }}>
+            <SectionLabel title="Payments" variant="heading" style={s.section} />
+            <GlassCard innerStyle={s.gapMd}>
               <View style={s.dueTop}>
-                <View style={{ flex: 1 }}>
+                <View style={s.flex1}>
                   <Text style={[s.dueAmount, { color: sub.balanceDue > 0 ? colors.text : colors.success }]}>
                     {sub.balanceDue > 0 ? `${rupees(sub.balanceDue)} due` : 'All paid'}
                   </Text>
@@ -286,10 +283,10 @@ export const MembershipScreen: React.FC = () => {
                 </View>
               </View>
               {sub.installments.map((inst) => {
-                const chip = installmentChip(inst, colors);
+                const chip = installmentChip(inst);
                 return (
                   <View key={inst.id} style={[s.instRow, { borderTopColor: colors.cardBorder }]}>
-                    <View style={{ flex: 1 }}>
+                    <View style={s.flex1}>
                       <Text style={[s.rowTitle, { color: colors.text }]}>{inst.label}</Text>
                       <Text style={[s.rowSub, { color: colors.textMuted }]}>
                         {inst.dueDate ? `Due ${dayMonth(inst.dueDate)}` : 'No fixed date'}
@@ -297,9 +294,7 @@ export const MembershipScreen: React.FC = () => {
                       </Text>
                     </View>
                     <Text style={[s.instAmount, { color: colors.text }]}>{rupees(inst.amount)}</Text>
-                    <View style={[s.chip, { backgroundColor: `${chip.color}1F` }]}>
-                      <Text style={[s.chipText, { color: chip.color }]}>{chip.label}</Text>
-                    </View>
+                    <StatusPill label={chip.label} tone={chip.tone} />
                   </View>
                 );
               })}
@@ -318,15 +313,15 @@ export const MembershipScreen: React.FC = () => {
         {/* ── Freeze ── */}
         {sub ? (
           <StaggerItem index={index++}>
-            <Text style={[s.sectionTitle, { color: colors.text }]}>Pause your membership</Text>
-            <GlassCard innerStyle={{ gap: 10 }}>
+            <SectionLabel title="Pause your membership" variant="heading" style={s.section} />
+            <GlassCard innerStyle={s.gapSm}>
               {pendingFreeze ? (
                 <>
                   <View style={s.row}>
                     <View style={[s.rowIcon, { backgroundColor: `${colors.warning}1F` }]}>
-                      <Ionicons name="hourglass-outline" size={17} color={colors.warning} />
+                      <Ionicons name="hourglass-outline" size={ICON.sm} color={colors.warning} />
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={s.flex1}>
                       <Text style={[s.rowTitle, { color: colors.text }]}>Freeze requested</Text>
                       <Text style={[s.rowSub, { color: colors.textMuted }]}>
                         {dayMonth(pendingFreeze.startDate)} – {dayMonth(pendingFreeze.endDate)} · {pendingFreeze.days} days ·
@@ -338,6 +333,7 @@ export const MembershipScreen: React.FC = () => {
                     label="Withdraw request"
                     variant="ghost"
                     loading={withdrawing}
+                    statusLabels={{ pending: 'Withdrawing…' }}
                     onPress={() => withdraw(pendingFreeze.id)}
                   />
                 </>
@@ -353,11 +349,11 @@ export const MembershipScreen: React.FC = () => {
                       >
                         <Ionicons
                           name={freeze.status === 'APPROVED' ? 'checkmark-circle-outline' : 'close-circle-outline'}
-                          size={17}
+                          size={ICON.sm}
                           color={freeze.status === 'APPROVED' ? colors.success : colors.danger}
                         />
                       </View>
-                      <View style={{ flex: 1 }}>
+                      <View style={s.flex1}>
                         <Text style={[s.rowTitle, { color: colors.text }]}>
                           {freeze.status === 'APPROVED' ? 'Freeze approved' : 'Freeze request declined'}
                         </Text>
@@ -388,15 +384,21 @@ export const MembershipScreen: React.FC = () => {
         {/* ── Invoices ── */}
         {invoices.length > 0 ? (
           <StaggerItem index={index++}>
-            <Text style={[s.sectionTitle, { color: colors.text }]}>Invoices</Text>
-            <View style={{ gap: 10 }}>
+            <SectionLabel title="Invoices" variant="heading" style={s.section} />
+            <View style={s.gapSm}>
               {invoices.map((inv) => (
-                <Pressable key={inv.id} onPress={() => openInvoice(inv)} accessibilityRole="link" accessibilityLabel={`Open invoice ${inv.invoiceNumber}`}>
+                <Pressable
+                  key={inv.id}
+                  onPress={() => openInvoice(inv)}
+                  accessibilityRole="link"
+                  accessibilityLabel={`Open invoice ${inv.invoiceNumber}`}
+                  style={({ pressed }) => pressed && s.pressed}
+                >
                   <GlassCard innerStyle={s.row}>
                     <View style={[s.rowIcon, { backgroundColor: colors.inset }]}>
-                      <Ionicons name="document-text-outline" size={17} color={colors.textMuted} />
+                      <Ionicons name="document-text-outline" size={ICON.sm} color={colors.textMuted} />
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={s.flex1}>
                       <Text style={[s.rowTitle, { color: colors.text }]} numberOfLines={1}>
                         {inv.description ?? inv.invoiceNumber}
                       </Text>
@@ -405,9 +407,7 @@ export const MembershipScreen: React.FC = () => {
                         {inv.paymentMethod ? ` · ${inv.paymentMethod}` : ''}
                       </Text>
                     </View>
-                    <View style={[s.chip, { backgroundColor: colors.inset }]}>
-                      <Text style={[s.chipText, { color: colors.textSecondary }]}>{rupees(inv.total)}</Text>
-                    </View>
+                    <StatusPill label={rupees(inv.total)} />
                   </GlassCard>
                 </Pressable>
               ))}
@@ -418,11 +418,11 @@ export const MembershipScreen: React.FC = () => {
         {/* ── Plans ── */}
         {plans.length > 0 ? (
           <StaggerItem index={index++}>
-            <Text style={[s.sectionTitle, { color: colors.text }]}>Plans at {gymName}</Text>
-            <GlassCard innerStyle={{ gap: 0 }}>
+            <SectionLabel title={`Plans at ${gymName}`} variant="heading" style={s.section} />
+            <GlassCard innerStyle={s.gap0}>
               {plans.map((p, i) => (
                 <View key={p.id} style={[s.planRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardBorder }]}>
-                  <View style={{ flex: 1 }}>
+                  <View style={s.flex1}>
                     <Text style={[s.rowTitle, { color: colors.text }]}>{p.name}</Text>
                     <Text style={[s.rowSub, { color: colors.textMuted }]}>{planTerm(p)}</Text>
                   </View>
@@ -430,15 +430,15 @@ export const MembershipScreen: React.FC = () => {
                 </View>
               ))}
             </GlassCard>
-            <Text style={[s.note, { color: colors.textMuted, marginTop: 8 }]}>To switch or renew, ask at the front desk.</Text>
+            <Text style={[s.note, s.noteTight, { color: colors.textMuted }]}>To switch or renew, ask at the front desk.</Text>
           </StaggerItem>
         ) : null}
 
         {/* ── Gym contact ── */}
         {gym.phone || gym.address || gym.email ? (
           <StaggerItem index={index++}>
-            <Text style={[s.sectionTitle, { color: colors.text }]}>{gymName}</Text>
-            <GlassCard innerStyle={{ gap: 12 }}>
+            <SectionLabel title={gymName} variant="heading" style={s.section} />
+            <GlassCard innerStyle={s.gapXs}>
               {gym.address ? <ContactRow icon="location-outline" text={gym.address} colors={colors} /> : null}
               {gym.phone ? (
                 <ContactRow icon="call-outline" text={gym.phone} colors={colors} onPress={() => callGym(gym.phone!)} />
@@ -465,8 +465,8 @@ export const MembershipScreen: React.FC = () => {
         onConfirm={sendFreeze}
         onCancel={() => setFreezeOpen(false)}
       >
-        <View style={{ gap: 14, marginBottom: 6 }}>
-          <View style={{ gap: 8 }}>
+        <View style={s.form}>
+          <View style={s.field}>
             <Text style={[s.formLabel, { color: colors.textSecondary }]}>Starting</Text>
             <View style={s.chipRow}>
               {START_OPTIONS.map((o, i) => (
@@ -474,7 +474,7 @@ export const MembershipScreen: React.FC = () => {
               ))}
             </View>
           </View>
-          <View style={{ gap: 8 }}>
+          <View style={s.field}>
             <Text style={[s.formLabel, { color: colors.textSecondary }]}>For</Text>
             <View style={s.chipRow}>
               {DAY_OPTIONS.map((d, i) => (
@@ -501,51 +501,65 @@ const ContactRow: React.FC<{
   colors: ThemeColors;
   onPress?: () => void;
 }> = ({ icon, text, colors, onPress }) => (
-  <Pressable onPress={onPress} disabled={!onPress} style={s.contactRow} accessibilityRole={onPress ? 'button' : undefined}>
-    <Ionicons name={icon} size={16} color={colors.textMuted} />
+  <Pressable
+    onPress={onPress}
+    disabled={!onPress}
+    style={({ pressed }) => [s.contactRow, pressed && s.pressed]}
+    accessibilityRole={onPress ? 'button' : 'text'}
+    accessibilityLabel={
+      onPress ? (icon === 'call-outline' ? `Call ${text}` : icon === 'mail-outline' ? `Email ${text}` : text) : text
+    }
+  >
+    <Ionicons name={icon} size={ICON.sm} color={colors.textMuted} />
     <Text style={[s.contactText, { color: onPress ? colors.primary : colors.textSecondary }]}>{text}</Text>
   </Pressable>
 );
 
 const s = StyleSheet.create({
   root: { flex: 1 },
+  flex1: { flex: 1 },
+  content: { paddingTop: SPACING.md, paddingHorizontal: SPACING.gutter, gap: SPACING.md },
+  skeleton: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.md, gap: SPACING.md },
+  skeletonRows: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.md },
+  errorWrap: { flex: 1, paddingHorizontal: SPACING.gutter, paddingTop: SPACING.sm },
+  pressed: { opacity: 0.7 },
+  section: { marginTop: SPACING.sm },
+  gap0: { gap: 0 },
+  gapXs: { gap: SPACING.xs },
+  gapSm: { gap: SPACING.sm + 2 },
+  gapMd: { gap: SPACING.md - 4 },
 
   planCard: { gap: 0, padding: SPACING.lg },
-  planTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
-  tierBadge: { alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 4, borderRadius: RADIUS.full, marginBottom: 8, maxWidth: '100%' },
-  tierBadgeText: { fontSize: 10, fontFamily: FONTS.bodyExtra, letterSpacing: 0.4 },
-  priceText: { fontSize: 22, fontFamily: FONTS.bodyExtra },
-  priceUnit: { fontSize: 12, fontFamily: FONTS.bodyMedium },
-  statusPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.full },
-  statusPillText: { fontSize: 10.5, fontFamily: FONTS.bodyBold, letterSpacing: 0.3 },
+  planTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: SPACING.md - 4 },
+  tierBadge: { marginBottom: SPACING.sm, maxWidth: '100%' },
+  priceText: { ...TYPOGRAPHY.title, fontFamily: FONTS.bodyExtra },
+  priceUnit: { ...TYPOGRAPHY.caption, fontFamily: FONTS.bodyMedium },
 
-  track: { height: 6, borderRadius: 6, overflow: 'hidden', marginTop: 18 },
-  trackFill: { height: '100%', borderRadius: 6 },
-  trackLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
-  trackLabel: { fontSize: 11 },
+  track: { height: 6, borderRadius: RADIUS.full, overflow: 'hidden', marginTop: SPACING.md + 2 },
+  trackFill: { height: '100%', borderRadius: RADIUS.full },
+  trackLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: SPACING.sm },
+  trackLabel: TYPOGRAPHY.caption,
 
-  // `.section-row .st { font-size:14px; font-weight:700 }`
-  sectionTitle: { fontSize: 14, fontFamily: FONTS.bodyBold, marginBottom: SPACING.sm, marginTop: 10 },
-  note: { fontSize: FONT_SIZE.xs, lineHeight: 17, marginTop: 10 },
+  note: { ...TYPOGRAPHY.caption, lineHeight: 17, marginTop: SPACING.sm + 2 },
+  noteTight: { marginTop: SPACING.sm },
 
   dueTop: { flexDirection: 'row', alignItems: 'center' },
-  dueAmount: { fontSize: 20, fontFamily: FONTS.bodyExtra },
-  instRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  instAmount: { fontSize: 13, fontFamily: FONTS.bodyBold },
+  dueAmount: { ...TYPOGRAPHY.metric, fontFamily: FONTS.bodyExtra, fontSize: 20, lineHeight: 26 },
+  instRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm + 2, paddingTop: SPACING.md - 4, borderTopWidth: StyleSheet.hairlineWidth },
+  instAmount: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodyBold },
 
-  // `.checkin-icon { 40x40; radius 12 }` / `.checkin-name` / `.checkin-meta`
-  row: { flexDirection: 'row', alignItems: 'center', gap: 13 },
-  rowIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { fontSize: 13.5, fontFamily: FONTS.bodySemi },
-  rowSub: { fontSize: 11.5, marginTop: 2 },
-  // `.checkin-badge { 9.5/700; padding 4px 9px; radius 100; uppercase; .02em }`
-  chip: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: RADIUS.full },
-  chipText: { fontSize: 9.5, fontFamily: FONTS.bodyBold, textTransform: 'uppercase', letterSpacing: 0.19 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md - 4 },
+  rowIcon: { width: 40, height: 40, borderRadius: RADIUS.sm, alignItems: 'center', justifyContent: 'center' },
+  rowTitle: TYPOGRAPHY.cardTitle,
+  rowSub: { ...TYPOGRAPHY.caption, marginTop: 2 },
 
-  planRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12 },
-  contactRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  contactText: { flex: 1, fontSize: 13, lineHeight: 18 },
+  planRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: SPACING.md - 4 },
+  // 44pt targets for call / email.
+  contactRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm + 2, minHeight: INPUT.hitTarget },
+  contactText: { ...TYPOGRAPHY.bodySm, flex: 1 },
 
-  formLabel: { fontSize: 12, fontFamily: FONTS.bodySemi },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  form: { gap: SPACING.md - 2, marginBottom: SPACING.sm },
+  field: { gap: SPACING.sm },
+  formLabel: { ...TYPOGRAPHY.captionStrong },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
 });

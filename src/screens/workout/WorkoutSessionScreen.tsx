@@ -3,10 +3,9 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 
-import { FONTS, SPACING } from '../../config/theme';
+import { FONT_SIZE, ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { LogWorkoutPayload, WorkoutType } from '../../types';
 import { RootStackParams } from '../../navigation/AppNavigator';
 import { useThemeColors } from '../../hooks/useThemeColors';
@@ -16,6 +15,10 @@ import { GlassCard } from '../../components/ui/GlassCard';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
 import { SuccessBurst } from '../../components/ui/SuccessBurst';
 import { StaggerItem } from '../../components/ui/StaggerItem';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { SectionLabel } from '../../components/ui/SectionLabel';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
 import { logWorkout } from '../../services/activity.service';
 
 /**
@@ -88,7 +91,7 @@ export const WorkoutSessionScreen: React.FC = () => {
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<SessionRoute>();
   const { day } = params;
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace();
   const colors = useThemeColors();
 
   const exercises = day.exercises ?? [];
@@ -109,6 +112,9 @@ export const WorkoutSessionScreen: React.FC = () => {
   const [history, setHistory] = useState<CompletedSet[]>([]);
   const [completedSetsTotal, setCompletedSetsTotal] = useState(0);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
+  /** The completion card shows the session's own numbers right away; this
+   *  only says whether they've reached the activity log yet. */
+  const [saveState, setSaveState] = useState<'saving' | 'saved' | 'not_saved'>('saving');
   const [showBurst, setShowBurst] = useState(false);
 
   const currentExercise = exercises[exerciseIndex];
@@ -141,27 +147,31 @@ export const WorkoutSessionScreen: React.FC = () => {
 
       // A failed save is said out loud and can be retried; the session isn't
       // quietly reported as logged when it wasn't.
-      const save = async (): Promise<void> => {
+      const save = async (): Promise<boolean> => {
         try {
           await logWorkout(payload);
+          return true;
         } catch (err) {
-          await new Promise<void>((resolve) => {
+          return new Promise<boolean>((resolve) => {
             Alert.alert(
               'Workout not saved',
-              err instanceof Error ? err.message : 'Check your connection and try again.',
+              userMessage(err, 'Check your connection and try again. Your session is kept until you choose.'),
               [
-                { text: 'Discard', style: 'destructive', onPress: () => resolve() },
+                { text: 'Discard', style: 'destructive', onPress: () => resolve(false) },
                 { text: 'Try Again', onPress: () => void save().then(resolve) },
               ],
             );
           });
         }
       };
-      await save();
 
+      // The numbers are known now — show them instead of 0s while saving.
       if (!endedEarly) {
         setSummary({ durationMinutes, caloriesBurned, setsCompleted });
       }
+      setSaveState('saving');
+      const ok = await save();
+      setSaveState(ok ? 'saved' : 'not_saved');
     },
     [day.focus, totalExercises, totalPlannedSets, workoutType],
   );
@@ -231,12 +241,13 @@ export const WorkoutSessionScreen: React.FC = () => {
   const renderActive = () => {
     if (!currentExercise) {
       return (
-        <GlassCard elevated innerStyle={s.emptyInner}>
-          <Text style={[s.summaryTitle, { color: colors.text }]}>Nothing to start</Text>
-          <Text style={[s.summarySub, { color: colors.textMuted }]}>
-            This day has no exercises planned.
-          </Text>
-        </GlassCard>
+        <EmptyState
+          icon="barbell-outline"
+          title="Nothing to start"
+          subtitle="This day has no exercises planned. Pick another day from your plan."
+          actionLabel="Back to Plan"
+          onAction={() => navigation.goBack()}
+        />
       );
     }
 
@@ -272,7 +283,7 @@ export const WorkoutSessionScreen: React.FC = () => {
 
         <AnimatedButton label="Mark Set Complete" onPress={handleMarkSetComplete} />
 
-        <Text style={[s.sectionTitle, { color: colors.text }]}>Set history</Text>
+        <SectionLabel title="Set history" variant="heading" style={s.sectionTitle} />
         {history.length === 0 ? (
           <Text style={[s.emptyHistoryText, { color: colors.textMuted }]}>
             No sets logged yet for this exercise.
@@ -285,7 +296,7 @@ export const WorkoutSessionScreen: React.FC = () => {
                 innerStyle={s.historyRowInner}
               >
                 <View style={[s.historyIcon, { backgroundColor: `${colors.primary}29` }]}>
-                  <Ionicons name="checkmark" size={17} color={colors.primary} />
+                  <Ionicons name="checkmark" size={ICON.md} color={colors.primary} />
                 </View>
                 <View>
                   <Text style={[s.historyName, { color: colors.text }]}>Set {set.setNumber}</Text>
@@ -306,13 +317,17 @@ export const WorkoutSessionScreen: React.FC = () => {
       <GlassCard elevated style={s.metricCard} innerStyle={s.summaryInner}>
         <Ionicons name="checkmark-circle" size={40} color={colors.success} />
         <Text style={[s.summaryTitle, { color: colors.text }]}>Workout Complete</Text>
-        <Text style={[s.summarySub, { color: colors.textMuted }]}>
-          Nice work — logged to your activity.
+        <Text style={[s.summarySub, { color: colors.textMuted }]} accessibilityLiveRegion="polite">
+          {saveState === 'saving'
+            ? 'Nice work — saving to your activity…'
+            : saveState === 'saved'
+              ? 'Nice work — logged to your activity.'
+              : 'Nice work. This session wasn’t saved to your activity.'}
         </Text>
         <View style={s.summaryStatsRow}>
-          <SummaryStat label="Duration" value={`${summary?.durationMinutes ?? 0} min`} colors={colors} />
+          <SummaryStat label="Duration" value={summary ? `${summary.durationMinutes} min` : '—'} colors={colors} />
           <SummaryStat label="Sets" value={`${summary?.setsCompleted ?? completedSetsTotal}`} colors={colors} />
-          <SummaryStat label="Calories" value={`~${summary?.caloriesBurned ?? 0}`} colors={colors} />
+          <SummaryStat label="Calories" value={summary ? `~${summary.caloriesBurned}` : '—'} colors={colors} />
         </View>
         <Text style={[s.estimateNote, { color: colors.textFaint }]}>
           Calories are an estimate based on workout type and duration, not a measured value.
@@ -330,7 +345,7 @@ export const WorkoutSessionScreen: React.FC = () => {
       />
       <ScrollView
         style={s.root}
-        contentContainerStyle={[s.scroll, { paddingTop: 12, paddingBottom: insets.bottom + 40 }]}
+        contentContainerStyle={[s.scroll, { paddingTop: SPACING.md - 4, paddingBottom: bottomSpace }]}
       >
         {phase === 'active' ? renderActive() : renderComplete()}
       </ScrollView>
@@ -354,38 +369,32 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   scroll: { paddingHorizontal: SPACING.gutter, gap: SPACING.md },
 
-  emptyInner: { padding: 20, alignItems: 'center', gap: 4 },
-
-  // `.card { padding:20px; text-align:center; margin-bottom:16px }`
   metricCard: { marginBottom: 2 },
-  metricCardInner: { padding: 20, alignItems: 'center' },
-  eyebrow: { fontSize: 10.5, fontFamily: FONTS.bodyBold, letterSpacing: 0.8, marginBottom: 6, textAlign: 'center' },
+  metricCardInner: { padding: SPACING.md + 4, alignItems: 'center' },
+  eyebrow: { ...TYPOGRAPHY.eyebrow, marginBottom: SPACING.xs + 2, textAlign: 'center' },
   weightRow: { flexDirection: 'row', alignItems: 'flex-end' },
-  weightValue: { fontSize: 40, fontFamily: FONTS.displayExtra },
-  weightUnit: { fontSize: 16, fontFamily: FONTS.bodySemi, marginBottom: 6 },
-  repsTarget: { fontSize: 12.5, marginTop: 4 },
+  weightValue: { ...TYPOGRAPHY.display, fontSize: 40, lineHeight: 46 },
+  weightUnit: { ...TYPOGRAPHY.cardTitle, fontSize: FONT_SIZE.md, marginBottom: SPACING.xs + 2 },
+  repsTarget: { ...TYPOGRAPHY.bodySm, marginTop: SPACING.xs },
 
-  // `display:flex; gap:10px; margin-bottom:16px`
-  stepperRow: { flexDirection: 'row', gap: 10 },
+  stepperRow: { flexDirection: 'row', gap: SPACING.sm + 2 },
   flex1: { flex: 1 },
 
-  // `.section-row { margin:24px 2px 12px }` / `.st { font-size:14; font-weight:700 }`
-  sectionTitle: { fontSize: 14, fontFamily: FONTS.bodyBold, marginTop: 8 },
-  emptyHistoryText: { fontSize: 12.5 },
+  sectionTitle: { marginTop: SPACING.sm, marginBottom: 0 },
+  emptyHistoryText: TYPOGRAPHY.bodySm,
 
-  // `.wi-row { gap:13; padding:15px; margin-bottom:9px }`
-  historyRow: { marginBottom: 9 },
-  historyRowInner: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 15 },
-  historyIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  historyName: { fontSize: 13.5, fontFamily: FONTS.bodySemi },
-  historyMeta: { fontSize: 11.5, marginTop: 2 },
+  historyRow: { marginBottom: SPACING.sm },
+  historyRowInner: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md - 2, padding: SPACING.md },
+  historyIcon: { width: 40, height: 40, borderRadius: RADIUS.sm, alignItems: 'center', justifyContent: 'center' },
+  historyName: TYPOGRAPHY.cardTitle,
+  historyMeta: { ...TYPOGRAPHY.caption, marginTop: 2 },
 
-  summaryInner: { padding: 24, alignItems: 'center', gap: 4 },
-  summaryTitle: { fontSize: 18, fontFamily: FONTS.bodyExtra, marginTop: 8 },
-  summarySub: { fontSize: 13, textAlign: 'center' },
-  summaryStatsRow: { flexDirection: 'row', gap: 22, marginTop: 16 },
+  summaryInner: { padding: SPACING.lg, alignItems: 'center', gap: SPACING.xs },
+  summaryTitle: { ...TYPOGRAPHY.heading, marginTop: SPACING.sm },
+  summarySub: { ...TYPOGRAPHY.bodySm, textAlign: 'center' },
+  summaryStatsRow: { flexDirection: 'row', gap: SPACING.lg, marginTop: SPACING.md },
   summaryStat: { alignItems: 'center' },
-  summaryStatValue: { fontSize: 18, fontFamily: FONTS.bodyExtra },
-  summaryStatLabel: { fontSize: 10.5, fontFamily: FONTS.bodySemi, textTransform: 'uppercase', letterSpacing: 0.3, marginTop: 2 },
-  estimateNote: { fontSize: 10.5, textAlign: 'center', marginTop: 14, lineHeight: 14 },
+  summaryStatValue: { ...TYPOGRAPHY.heading, fontVariant: ['tabular-nums'] },
+  summaryStatLabel: { ...TYPOGRAPHY.micro, textTransform: 'uppercase', marginTop: 2 },
+  estimateNote: { ...TYPOGRAPHY.caption, fontSize: FONT_SIZE.xs, textAlign: 'center', marginTop: SPACING.md - 2 },
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,7 +14,8 @@ import Animated, {
 import * as Haptics from 'expo-haptics';
 
 import { AnimatedButton } from '../ui/AnimatedButton';
-import { FONTS, MOTION, RADIUS, SPACING } from '../../config/theme';
+import { MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { DURATION } from '../../config/motion';
 import { useThemeColors } from '../../hooks/useThemeColors';
 
 interface Props {
@@ -48,18 +49,27 @@ export const AvatarPreview: React.FC<Props> = ({ visible, uri, name, subtitle, o
   const open = useSharedValue(0);
   const dragY = useSharedValue(0);
 
+  const closing = useRef(false);
+
   useEffect(() => {
     if (visible) {
+      closing.current = false;
       setMounted(true);
       setFailed(false);
       dragY.value = 0;
       open.value = withSpring(1, MOTION.press);
+    } else if (mounted) {
+      // Parent hid it some other way — still animate out and unmount.
+      close();
     }
-  }, [visible, open, dragY]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
 
   // Animate out first, then unmount the Modal.
   const close = () => {
-    open.value = withTiming(0, { duration: 180 }, (done) => {
+    if (closing.current) return;
+    closing.current = true;
+    open.value = withTiming(0, { duration: DURATION.sheetOut }, (done) => {
       if (done) runOnJS(finishClose)();
     });
   };
@@ -101,7 +111,7 @@ export const AvatarPreview: React.FC<Props> = ({ visible, uri, name, subtitle, o
   const showPhoto = uri && !failed;
 
   return (
-    <Modal visible transparent statusBarTranslucent animationType="none" onRequestClose={close}>
+    <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={close}>
       <GestureHandlerRootView style={s.root}>
         <Animated.View style={[StyleSheet.absoluteFill, s.scrim, scrimStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close photo" />
@@ -198,7 +208,7 @@ const s = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.18)',
   },
   caption: { alignItems: 'center', marginTop: SPACING.lg, paddingHorizontal: SPACING.lg },
-  name: { color: '#FFF', fontFamily: FONTS.bodyExtra, fontSize: 20, letterSpacing: -0.3 },
-  subtitle: { color: 'rgba(255,255,255,0.6)', fontFamily: FONTS.bodyMedium, fontSize: 13, marginTop: 4 },
+  name: { ...TYPOGRAPHY.title, color: '#FFF' },
+  subtitle: { ...TYPOGRAPHY.label, color: 'rgba(255,255,255,0.6)', marginTop: SPACING.xs },
   actions: { paddingHorizontal: SPACING.lg },
 });

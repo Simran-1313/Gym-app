@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -11,11 +10,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CommonActions, useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../../context/AuthContext';
 import { usePlans } from '../../context/PlansContext';
-import { FONTS, RADIUS, SPACING } from '../../config/theme';
+import { FONT_SIZE, ICON, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { DietPlanDay } from '../../types';
 import { RootStackParams } from '../../navigation/AppNavigator';
 import { normalizeDietPlanContent } from '../../utils/dietPlan';
@@ -25,8 +23,12 @@ import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { ProgressRing } from '../../components/ui/ProgressRing';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
-import { AiLoadingPulse } from '../../components/ui/AiLoadingPulse';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { InlineNotice } from '../../components/ui/InlineNotice';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { useAsyncAction } from '../../hooks/useAsyncAction';
+import { DayTabs } from '../../components/ui/DayTabs';
+import { PlanLoadingState } from '../../components/ui/PlanLoadingState';
 import { confirmOnline, useConnectivity } from '../../services/network';
 import { PlanSlice, STALL_AFTER_MS } from '../../context/PlansContext';
 
@@ -43,19 +45,18 @@ const formatUpdated = (iso?: string): string => {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
-/** The prototype keys each meal card off an emoji drawn from its name. Falls
- * back to a fork/knife for anything that isn't one of the four usual slots. */
-const MEAL_EMOJI: Record<string, string> = {
-  breakfast: '🍳',
-  lunch: '🥗',
-  dinner: '🍛',
-  snack: '🍌',
+/** Each meal card gets an interface icon from its slot name (no emoji — they
+ * render differently per platform and read as decoration, not UI). Falls back
+ * to a fork/knife for anything that isn't one of the four usual slots. */
+const MEAL_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
+  breakfast: 'sunny-outline',
+  lunch: 'restaurant-outline',
+  dinner: 'moon-outline',
+  snack: 'nutrition-outline',
 };
 
-const emojiFor = (name: string): string => {
-  const key = name.trim().toLowerCase();
-  return MEAL_EMOJI[key] ?? '🍽️';
-};
+const iconFor = (name: string): keyof typeof Ionicons.glyphMap =>
+  MEAL_ICON[name.trim().toLowerCase()] ?? 'restaurant-outline';
 
 /** kcal contribution of each macro, as a % of the day's total calories —
  * derived straight from the plan's own grams (4 kcal/g protein & carbs,
@@ -95,11 +96,12 @@ const MealCard: React.FC<{ meal: DietPlanDay['meals'][0] }> = ({ meal }) => {
   const items = Array.isArray(meal.items) ? meal.items : [];
 
   return (
-    <GlassCard style={s.mealCard} innerStyle={s.mealCardInner}>
+    <GlassCard innerStyle={s.mealCardInner}>
       <View style={s.mealHeader}>
-        <Text style={[s.mealName, { color: colors.text }]}>
-          {emojiFor(meal.name)} {meal.name}
-        </Text>
+        <View style={s.mealTitleRow}>
+          <Ionicons name={iconFor(meal.name)} size={ICON.sm} color={colors.textSecondary} />
+          <Text style={[s.mealName, { color: colors.text }]}>{meal.name}</Text>
+        </View>
         <Text style={[s.mealCal, { color: colors.textMuted }]}>{meal.calories} kcal</Text>
       </View>
       {items.length > 0 ? (
@@ -112,7 +114,7 @@ const MealCard: React.FC<{ meal: DietPlanDay['meals'][0] }> = ({ meal }) => {
 export const DietPlanScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const route = useRoute<RouteProp<RootStackParams, 'DietPlan'>>();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace();
   const { user, refreshUser } = useAuth();
   const colors = useThemeColors();
   const { diet, loadPlan, generatePlan, setPlan, retry } = usePlans();
@@ -199,38 +201,40 @@ export const DietPlanScreen: React.FC = () => {
       navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'MainTabs' }] }));
     }
   };
+  // refreshUser is a network call — lock the button while it runs so a
+  // second tap can't navigate twice.
+  const continueAction = useAsyncAction(handleDone);
 
   const renderBody = () => {
     if (!content && diet.generating) {
       return (
-        <View style={s.center}>
-          <AiLoadingPulse icon="nutrition-outline" size={48} />
-          <Text style={[s.loadingTitle, { color: colors.text }]}>Building your diet plan</Text>
-          <Text style={[s.loadingText, { color: colors.textSecondary }]}>
-            {isOffline
+        <PlanLoadingState
+          icon="nutrition-outline"
+          title="Building your diet plan"
+          message={
+            isOffline
               ? 'You’re offline. We’ll check on your plan as soon as you reconnect.'
-              : 'Our AI nutritionist is balancing your meals and macros. This usually takes under a minute.'}
-          </Text>
-          <Text style={[s.loadingHint, { color: colors.textMuted }]}>
-            You can keep using the app — your plan will be here when it’s ready.
-          </Text>
+              : 'Our AI nutritionist is balancing your meals and macros. This usually takes under a minute.'
+          }
+          hint="You can keep using the app — your plan will be here when it’s ready."
+        >
           {stalled && !isOffline ? (
             <AnimatedButton label="Taking too long? Try Again" onPress={handleRetry} />
           ) : null}
           {navigation.canGoBack() ? (
             <AnimatedButton label="Keep Exploring" variant="secondary" onPress={() => navigation.goBack()} />
           ) : null}
-        </View>
+        </PlanLoadingState>
       );
     }
 
     if (!content && (diet.loading || !diet.loaded)) {
       return (
-        <View style={s.center}>
-          <AiLoadingPulse icon="nutrition-outline" size={48} />
-          <Text style={[s.loadingTitle, { color: colors.text }]}>Loading your diet plan</Text>
-          <Text style={[s.loadingText, { color: colors.textSecondary }]}>Fetching your saved plan…</Text>
-        </View>
+        <PlanLoadingState
+          icon="nutrition-outline"
+          title="Loading your diet plan"
+          message="Fetching your saved plan…"
+        />
       );
     }
 
@@ -284,7 +288,7 @@ export const DietPlanScreen: React.FC = () => {
     return (
       <ScrollView
         style={s.root}
-        contentContainerStyle={[s.scroll, { paddingBottom: insets.bottom + 40 }]}
+        contentContainerStyle={[s.scroll, { paddingBottom: bottomSpace }]}
         refreshControl={
           <RefreshControl
             refreshing={diet.loading}
@@ -296,37 +300,31 @@ export const DietPlanScreen: React.FC = () => {
         }
       >
         {diet.generating && (
-          <View style={[s.banner, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-            <AiLoadingPulse icon="sparkles" size={18} />
-            <Text style={[s.bannerText, { color: colors.textSecondary }]}>
-              Generating a fresh plan… you can leave this screen.
-            </Text>
-          </View>
+          <InlineNotice tone="progress" message="Generating a fresh plan… you can leave this screen." />
         )}
 
         {diet.fromCache && (
-          <View style={[s.banner, { backgroundColor: `${colors.warning}12`, borderColor: `${colors.warning}40` }]}>
-            <Ionicons name="cloud-offline-outline" size={16} color={colors.warning} />
-            <Text style={[s.bannerText, s.bannerFlex, { color: colors.textSecondary }]}>
-              {diet.errorKind === 'offline'
+          <InlineNotice
+            tone="warning"
+            icon="cloud-offline-outline"
+            // Same warning wash this banner always had.
+            style={{ backgroundColor: `${colors.warning}12`, borderColor: `${colors.warning}40` }}
+            message={
+              diet.errorKind === 'offline'
                 ? 'You’re offline — showing the copy saved on this device. It’ll refresh when you reconnect.'
-                : 'Couldn’t reach the server — showing the copy saved on this device. Pull down to refresh.'}
-            </Text>
-          </View>
+                : 'Couldn’t reach the server — showing the copy saved on this device. Pull down to refresh.'
+            }
+          />
         )}
 
         {!diet.generating && diet.errorSource === 'generate' && diet.error && (
-          <Pressable
-            onPress={handleRetry}
-            accessibilityRole="button"
-            style={[s.banner, { backgroundColor: `${colors.danger}10`, borderColor: `${colors.danger}40` }]}
-          >
-            <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
-            <Text style={[s.bannerText, s.bannerFlex, { color: colors.textSecondary }]}>
-              New plan failed: {diet.error} Your previous plan is shown.
-            </Text>
-            <Text style={[s.bannerAction, { color: colors.primary }]}>Retry</Text>
-          </Pressable>
+          <InlineNotice
+            tone="error"
+            style={{ backgroundColor: `${colors.danger}10`, borderColor: `${colors.danger}40` }}
+            message="Couldn’t generate a new plan. Your previous plan is still here."
+            actionLabel="Retry"
+            onAction={handleRetry}
+          />
         )}
 
         {/* ── Daily Target ──
@@ -351,52 +349,47 @@ export const DietPlanScreen: React.FC = () => {
           </View>
           {!!updatedLabel && (
             <View style={s.updatedRow}>
-              <Ionicons name="time-outline" size={13} color={colors.textMuted} />
+              <Ionicons name="time-outline" size={ICON.xs} color={colors.textMuted} />
               <Text style={[s.updatedText, { color: colors.textMuted }]}>Updated {updatedLabel}</Text>
             </View>
           )}
         </GlassCard>
 
         {/* ── Day tabs (`.daytabs`) ── */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.dayTabs}>
-          {content.days.map((day, i) => {
-            const active = selectedDay === i;
-            return (
-              <Pressable
-                key={day.day}
-                onPress={() => setSelectedDay(i)}
-                style={[
-                  s.dayTab,
-                  active
-                    ? { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder }
-                    : { backgroundColor: colors.surface, borderColor: colors.cardBorder },
-                ]}
-              >
-                <Text style={[s.dayTabDay, { color: active ? colors.primary : colors.textMuted }]}>
-                  {day.day.slice(0, 3)}
-                </Text>
-                <Text style={[s.dayTabNum, { color: colors.text }]}>{i + 1}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <DayTabs
+          activeIndex={selectedDay}
+          onSelect={setSelectedDay}
+          tabs={content.days.map((day, i) => ({
+            key: day.day,
+            day: day.day.slice(0, 3),
+            caption: String(i + 1),
+          }))}
+        />
 
-        <View key={selectedDay}>
+        <View key={selectedDay} style={s.mealList}>
           {(activeDay.meals ?? []).map((meal, idx) => (
             <MealCard key={`${meal.name}-${idx}`} meal={meal} />
           ))}
         </View>
 
         <AnimatedButton
-          label={diet.generating ? 'Generating…' : 'Generate New Plan'}
+          label="Generate New Plan"
           variant="secondary"
           onPress={handleGenerateNew}
           loading={diet.generating}
-          disabled={diet.generating}
-          icon={<Ionicons name="sparkles" size={18} color={colors.primary} />}
+          statusLabels={{ pending: 'Generating…', slow: 'Still generating…' }}
+          icon={<Ionicons name="sparkles" size={ICON.md} color={colors.primary} />}
         />
 
-        {cameFromOnboarding && <AnimatedButton label="Continue to App" onPress={handleDone} />}
+        {cameFromOnboarding && (
+          <AnimatedButton
+            label="Continue to App"
+            onPress={continueAction.run}
+            status={continueAction.status}
+            errorText={continueAction.error}
+            statusLabels={{ pending: 'Opening…', error: 'Try again' }}
+          />
+        )}
       </ScrollView>
     );
   };
@@ -417,41 +410,24 @@ export const DietPlanScreen: React.FC = () => {
 const s = StyleSheet.create({
   shell: { flex: 1 },
   root: { flex: 1 },
-  scroll: { padding: SPACING.lg, gap: SPACING.md },
+  scroll: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.lg, gap: SPACING.md },
 
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.lg, gap: SPACING.md },
-  loadingTitle: { fontSize: 18, fontFamily: FONTS.bodyExtra, textAlign: 'center' },
-  loadingText: { fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
-
-  banner: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.sm, paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1 },
-  bannerText: { fontSize: 12.5, fontFamily: FONTS.bodySemi },
-  bannerFlex: { flex: 1, lineHeight: 17 },
-  bannerAction: { fontSize: 13, fontFamily: FONTS.bodyBold },
-  loadingHint: { fontSize: 12.5, textAlign: 'center', lineHeight: 18 },
-
-  // `.card.card-elevated { padding:18px; margin-bottom:16px }`
   targetCard: { marginBottom: 2 },
-  targetCardInner: { padding: 18 },
-  eyebrow: { fontSize: 10.5, fontFamily: FONTS.bodyBold, letterSpacing: 0.8 },
-  targetValue: { fontSize: 30, fontFamily: FONTS.bodyExtra, marginTop: 6 },
-  targetUnit: { fontSize: 13, fontFamily: FONTS.bodySemi },
+  targetCardInner: { padding: SPACING.md + 2 },
+  eyebrow: TYPOGRAPHY.eyebrow,
+  targetValue: { ...TYPOGRAPHY.hero, fontSize: FONT_SIZE.xxxl, lineHeight: 36, marginTop: SPACING.xs + 2 },
+  targetUnit: TYPOGRAPHY.label,
   // Full card width, evenly distributed — see the comment above the JSX for
   // why this moved off the calorie readout's row.
-  ringsRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 20 },
-  updatedRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 12 },
-  updatedText: { fontSize: 11 },
+  ringsRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: SPACING.md + 4 },
+  updatedRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, marginTop: SPACING.md - 4 },
+  updatedText: TYPOGRAPHY.caption,
 
-  // `.daytabs { gap:8; padding:2px 2px 4px; margin-bottom:14px }`
-  dayTabs: { gap: 8, paddingVertical: 2 },
-  dayTab: { minWidth: 52, paddingHorizontal: 6, paddingVertical: 10, borderRadius: 16, alignItems: 'center', borderWidth: 1 },
-  dayTabDay: { fontSize: 9.5, fontFamily: FONTS.bodyBold, textTransform: 'uppercase', letterSpacing: 0.4 },
-  dayTabNum: { fontSize: 15, fontFamily: FONTS.bodyExtra, marginTop: 3 },
-
-  // `.card { padding:15px; margin-bottom:10px }`
-  mealCard: { marginBottom: 10 },
-  mealCardInner: { padding: 15, gap: 8 },
+  mealList: { gap: SPACING.sm + 2 },
+  mealCardInner: { padding: SPACING.md, gap: SPACING.sm },
   mealHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  mealName: { fontSize: 13, fontFamily: FONTS.bodyBold },
-  mealCal: { fontSize: 11 },
-  mealDesc: { fontSize: 12, lineHeight: 19 },
+  mealTitleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, flexShrink: 1 },
+  mealName: TYPOGRAPHY.cardTitle,
+  mealCal: TYPOGRAPHY.caption,
+  mealDesc: TYPOGRAPHY.bodySm,
 });

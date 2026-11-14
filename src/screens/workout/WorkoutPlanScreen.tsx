@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -11,10 +10,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePlans } from '../../context/PlansContext';
-import { FONTS, RADIUS, SPACING } from '../../config/theme';
+import { ICON, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
 import { WorkoutDay, WorkoutExercise } from '../../types';
 import { RootStackParams } from '../../navigation/AppNavigator';
 import { useThemeColors } from '../../hooks/useThemeColors';
@@ -22,7 +20,12 @@ import { ScreenBackground } from '../../components/ui/ScreenBackground';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { AnimatedButton } from '../../components/ui/AnimatedButton';
-import { AiLoadingPulse } from '../../components/ui/AiLoadingPulse';
+import { InlineNotice } from '../../components/ui/InlineNotice';
+import { StatRow } from '../../components/ui/StatRow';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { DayTabs } from '../../components/ui/DayTabs';
+import { PlanLoadingState } from '../../components/ui/PlanLoadingState';
 
 /**
  * Ported from `#screen-workout-plan` in docs/UI_PROTOTYPE.html: a 3-stat pill
@@ -58,9 +61,9 @@ const isRestDay = (day: WorkoutDay): boolean =>
 const ExerciseRow: React.FC<{ exercise: WorkoutExercise }> = ({ exercise }) => {
   const colors = useThemeColors();
   return (
-    <GlassCard style={s.wiRow} innerStyle={s.wiRowInner}>
+    <GlassCard innerStyle={s.wiRowInner}>
       <View style={[s.wiIcon, { backgroundColor: colors.inset }]}>
-        <Ionicons name="barbell-outline" size={17} color={colors.text} />
+        <Ionicons name="barbell-outline" size={ICON.md} color={colors.text} />
       </View>
       <View style={s.flex1}>
         <Text style={[s.wiName, { color: colors.text }]} numberOfLines={1}>
@@ -77,7 +80,7 @@ const ExerciseRow: React.FC<{ exercise: WorkoutExercise }> = ({ exercise }) => {
 export const WorkoutPlanScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const route = useRoute<RouteProp<RootStackParams, 'WorkoutPlan'>>();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace();
   const { workout, loadPlan, generatePlan, setPlan, retry } = usePlans();
   const colors = useThemeColors();
 
@@ -127,62 +130,38 @@ export const WorkoutPlanScreen: React.FC = () => {
   const renderBody = () => {
     if (showBlockingLoader) {
       return (
-        <View style={s.center}>
-          <AiLoadingPulse icon="barbell-outline" size={48} />
-          <Text style={[s.loadingTitle, { color: colors.text }]}>
-            {workout.generating ? 'Building your workout split' : 'Loading your workout plan'}
-          </Text>
-          <Text style={[s.loadingText, { color: colors.textSecondary }]}>
-            {workout.generating
+        <PlanLoadingState
+          icon="barbell-outline"
+          title={workout.generating ? 'Building your workout split' : 'Loading your workout plan'}
+          message={
+            workout.generating
               ? 'Our AI coach is structuring your training week. This may take up to a minute.'
-              : 'Fetching your saved plan…'}
-          </Text>
-        </View>
+              : 'Fetching your saved plan…'
+          }
+        />
       );
     }
 
     if (days.length === 0) {
-      return (
-        <View style={s.center}>
-          <View
-            style={[
-              s.emptyIconWrap,
-              { backgroundColor: colors.surface, borderColor: colors.cardBorder },
-              workout.error && { borderColor: `${colors.danger}40`, backgroundColor: `${colors.danger}10` },
-            ]}
-          >
-            <Ionicons
-              name={workout.error ? 'warning-outline' : 'barbell-outline'}
-              size={42}
-              color={workout.error ? colors.danger : colors.primary}
-            />
-          </View>
-          <Text style={[s.emptyTitle, { color: colors.text }]}>
-            {workout.error ? 'Couldn’t load your workout plan' : 'No workout plan yet'}
-          </Text>
-          <Text style={[s.loadingText, { color: colors.textSecondary }]}>
-            {workout.error ?? 'Generate a personalised training split from your fitness profile.'}
-          </Text>
-          {workout.error ? (
-            <AnimatedButton label="Try Again" onPress={() => retry('WORKOUT')} />
-          ) : (
-            <>
-              <AnimatedButton
-                label={workout.generating ? 'Generating…' : 'Generate My Workout Plan'}
-                onPress={() => generatePlan('WORKOUT')}
-                loading={workout.generating}
-                disabled={workout.generating}
-                icon={<Ionicons name="sparkles" size={18} color={colors.white} />}
-              />
-              <AnimatedButton
-                label="Update Fitness Profile"
-                variant="secondary"
-                onPress={() => navigation.navigate('Onboarding')}
-                icon={<Ionicons name="create-outline" size={16} color={colors.primary} />}
-              />
-            </>
-          )}
-        </View>
+      return workout.error ? (
+        <EmptyState
+          icon="warning-outline"
+          tone="error"
+          title="Couldn’t load your workout plan"
+          subtitle={workout.error}
+          actionLabel="Try Again"
+          onAction={() => retry('WORKOUT')}
+        />
+      ) : (
+        <EmptyState
+          icon="barbell-outline"
+          title="No workout plan yet"
+          subtitle="Generate a personalised training split from your fitness profile."
+          actionLabel="Generate My Workout Plan"
+          onAction={() => generatePlan('WORKOUT')}
+          secondaryLabel="Update Fitness Profile"
+          onSecondary={() => navigation.navigate('Onboarding')}
+        />
       );
     }
 
@@ -199,74 +178,43 @@ export const WorkoutPlanScreen: React.FC = () => {
     return (
       <ScrollView
         style={s.root}
-        contentContainerStyle={[s.scroll, { paddingBottom: insets.bottom + 40 }]}
+        contentContainerStyle={[s.scroll, { paddingBottom: bottomSpace }]}
         refreshControl={
           <RefreshControl refreshing={workout.loading} onRefresh={() => loadPlan('WORKOUT', true)} tintColor={colors.primary} />
         }
       >
-        {workout.generating && (
-          <View style={[s.banner, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-            <AiLoadingPulse icon="sparkles" size={18} />
-            <Text style={[s.bannerText, { color: colors.textSecondary }]}>Generating a fresh plan…</Text>
-          </View>
-        )}
+        {workout.generating && <InlineNotice tone="progress" message="Generating a fresh plan…" />}
 
-        {/* ── Stat pills (`.stat-row` / `.stat-pill`) — every value is real ── */}
-        <View style={s.statRow}>
-          <View style={[s.statPill, { backgroundColor: colors.surfaceElevated }]}>
-            <Ionicons name="calendar-outline" size={16} color={colors.primary} />
-            <Text style={[s.spV, { color: colors.text }]}>{trainingDays.length}</Text>
-            <Text style={[s.spL, { color: colors.textMuted }]}>Days/Wk</Text>
-          </View>
-          <View style={[s.statPill, { backgroundColor: colors.surfaceElevated }]}>
-            <Ionicons name="barbell-outline" size={16} color={colors.warning} />
-            <Text style={[s.spV, { color: colors.text }]}>{totalExercises}</Text>
-            <Text style={[s.spL, { color: colors.textMuted }]}>Exercises</Text>
-          </View>
-          <View style={[s.statPill, { backgroundColor: colors.surfaceElevated }]}>
-            <Ionicons name="repeat-outline" size={16} color={colors.lavender} />
-            <Text style={[s.spV, { color: colors.text }]}>{totalSets}</Text>
-            <Text style={[s.spL, { color: colors.textMuted }]}>Total Sets</Text>
-          </View>
-        </View>
+        {/* ── Plan summary — every value is real ── */}
+        <StatRow
+          items={[
+            { value: String(trainingDays.length), label: 'Days / week', icon: 'calendar-outline', iconColor: colors.primary },
+            { value: String(totalExercises), label: 'Exercises', icon: 'barbell-outline', iconColor: colors.warning },
+            { value: String(totalSets), label: 'Total sets', icon: 'repeat-outline', iconColor: colors.lavender },
+          ]}
+        />
 
         {/* ── Day tabs (`.daytabs`) ── */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.dayTabs}>
-          {days.map((day, i) => {
-            const active = i === activeIndex;
+        <DayTabs
+          activeIndex={activeIndex}
+          onSelect={setSelectedDay}
+          tabs={days.map((day, i) => {
             const rest = isRestDay(day);
-            const today = i === todayIndex;
-            return (
-              <Pressable
-                key={`${day.day}-${i}`}
-                onPress={() => setSelectedDay(i)}
-                disabled={rest}
-                style={[
-                  s.dayTab,
-                  rest && s.dayTabRest,
-                  active
-                    ? { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder }
-                    : { backgroundColor: colors.surface, borderColor: colors.cardBorder },
-                ]}
-              >
-                <Text style={[s.dayTabD, { color: active ? colors.primary : colors.textMuted }]}>
-                  {day.day.slice(0, 3)}
-                </Text>
-                <Text style={[s.dayTabN, { color: colors.text }]} numberOfLines={1}>
-                  {rest ? 'Rest' : day.focus}
-                </Text>
-                {today && !rest ? <View style={[s.dayTabDot, { backgroundColor: colors.primary }]} /> : null}
-              </Pressable>
-            );
+            return {
+              key: `${day.day}-${i}`,
+              day: day.day.slice(0, 3),
+              caption: rest ? 'Rest' : day.focus,
+              disabled: rest,
+              today: i === todayIndex && !rest,
+            };
           })}
-        </ScrollView>
+        />
 
         {/* ── Today card ── */}
         {activeDay ? (
           <GlassCard elevated style={s.todayCard} innerStyle={s.todayCardInner}>
             <Text style={[s.eyebrow, { color: colors.textMuted }]}>
-              {activeIsToday ? 'TODAY' : activeDay.day.toUpperCase()}
-              {activeIsToday ? ` · ${activeDay.day}` : ''}
+              {activeIsToday ? `TODAY · ${activeDay.day.toUpperCase()}` : activeDay.day.toUpperCase()}
             </Text>
             <Text style={[s.todayTitle, { color: colors.text }]}>
               {activeIsRest ? 'Rest Day' : activeDay.focus}
@@ -283,19 +231,19 @@ export const WorkoutPlanScreen: React.FC = () => {
           <AnimatedButton
             label="Start Workout"
             onPress={() => navigation.navigate('WorkoutSession', { day: activeDay })}
-            icon={<Ionicons name="play" size={16} color="#FFFFFF" />}
+            icon={<Ionicons name="play" size={ICON.sm} color={colors.white} />}
           />
         ) : null}
 
         {!!updatedLabel && (
           <View style={s.updatedRow}>
-            <Ionicons name="time-outline" size={13} color={colors.textMuted} />
+            <Ionicons name="time-outline" size={ICON.xs} color={colors.textMuted} />
             <Text style={[s.updatedText, { color: colors.textMuted }]}>Updated {updatedLabel}</Text>
           </View>
         )}
 
         {activeDay && !activeIsRest ? (
-          <View>
+          <View style={s.exerciseList}>
             {(activeDay.exercises ?? []).map((ex, idx) => (
               <ExerciseRow key={`${ex.name}-${idx}`} exercise={ex} />
             ))}
@@ -303,12 +251,12 @@ export const WorkoutPlanScreen: React.FC = () => {
         ) : null}
 
         <AnimatedButton
-          label={workout.generating ? 'Generating…' : 'Generate New Plan'}
+          label="Generate New Plan"
           variant="secondary"
           onPress={handleGenerateNew}
           loading={workout.generating}
-          disabled={workout.generating}
-          icon={<Ionicons name="sparkles" size={18} color={colors.primary} />}
+          statusLabels={{ pending: 'Generating…', slow: 'Still generating…' }}
+          icon={<Ionicons name="sparkles" size={ICON.md} color={colors.primary} />}
         />
       </ScrollView>
     );
@@ -329,45 +277,20 @@ const s = StyleSheet.create({
   shell: { flex: 1 },
   root: { flex: 1 },
   flex1: { flex: 1 },
-  scroll: { padding: SPACING.lg, gap: SPACING.md },
+  scroll: { paddingHorizontal: SPACING.gutter, paddingTop: SPACING.lg, gap: SPACING.md },
 
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.lg, gap: SPACING.md },
-  loadingTitle: { fontSize: 18, fontFamily: FONTS.bodyExtra, textAlign: 'center' },
-  loadingText: { fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
-  emptyIconWrap: { width: 84, height: 84, borderRadius: RADIUS.full, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  emptyTitle: { fontSize: 18, fontFamily: FONTS.bodyExtra, textAlign: 'center' },
-
-  banner: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.sm, paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1 },
-  bannerText: { fontSize: 12.5, fontFamily: FONTS.bodySemi },
-
-  // `.stat-row { gap:10 }` / `.stat-pill { flex:1; gap:4; padding:12px 6px; radius:16 }`
-  statRow: { flexDirection: 'row', gap: 10 },
-  statPill: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 12, paddingHorizontal: 6, borderRadius: 16 },
-  spV: { fontSize: 15, fontFamily: FONTS.bodyExtra },
-  spL: { fontSize: 9.5, fontFamily: FONTS.bodySemi, textTransform: 'uppercase', letterSpacing: 0.3 },
-
-  // `.daytabs`
-  dayTabs: { gap: 8, paddingVertical: 2 },
-  dayTab: { minWidth: 56, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 16, alignItems: 'center', borderWidth: 1 },
-  dayTabRest: { opacity: 0.5 },
-  dayTabD: { fontSize: 9.5, fontFamily: FONTS.bodyBold, textTransform: 'uppercase', letterSpacing: 0.4 },
-  dayTabN: { fontSize: 12, fontFamily: FONTS.bodyExtra, marginTop: 3, maxWidth: 64 },
-  dayTabDot: { width: 4, height: 4, borderRadius: 2, marginTop: 4 },
-
-  // `.card.card-elevated { padding:18px; margin-bottom:14px }`
   todayCard: { marginBottom: 2 },
-  todayCardInner: { padding: 18 },
-  eyebrow: { fontSize: 10.5, fontFamily: FONTS.bodyBold, letterSpacing: 0.8 },
-  todayTitle: { fontSize: 16, fontFamily: FONTS.bodyExtra, marginTop: 5 },
-  todaySub: { fontSize: 12, marginTop: 2 },
+  todayCardInner: { padding: SPACING.md + 2 },
+  eyebrow: TYPOGRAPHY.eyebrow,
+  todayTitle: { ...TYPOGRAPHY.sectionTitle, marginTop: SPACING.xs },
+  todaySub: { ...TYPOGRAPHY.caption, marginTop: 2 },
 
-  updatedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  updatedText: { fontSize: 11 },
+  updatedRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
+  updatedText: TYPOGRAPHY.caption,
 
-  // `.wi-row { gap:13; padding:15px; margin-bottom:9px }`
-  wiRow: { marginBottom: 9 },
-  wiRowInner: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 15 },
-  wiIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  wiName: { fontSize: 13.5, fontFamily: FONTS.bodySemi },
-  wiMeta: { fontSize: 11.5, marginTop: 2 },
+  exerciseList: { gap: SPACING.sm },
+  wiRowInner: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md - 2, padding: SPACING.md },
+  wiIcon: { width: 40, height: 40, borderRadius: RADIUS.sm, alignItems: 'center', justifyContent: 'center' },
+  wiName: TYPOGRAPHY.cardTitle,
+  wiMeta: { ...TYPOGRAPHY.caption, marginTop: 2 },
 });

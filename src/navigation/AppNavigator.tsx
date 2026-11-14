@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Platform, StyleSheet, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { useAuth } from '../context/AuthContext';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
@@ -17,28 +18,8 @@ import { ConnectivityBanner } from '../components/ui/ConnectivityBanner';
 import { PlanReadyToast } from '../components/ui/PlanReadyToast';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ScreenBackground } from '../components/ui/ScreenBackground';
-import { FONT_SIZE, FONTS, ThemeColors } from '../config/theme';
 import { useThemeColors } from '../hooks/useThemeColors';
 import { AiPlan, WorkoutDay } from '../types';
-
-// A flat, solid header — one elevation tier above the screen body, separated
-// by a single hairline. Replaces a blurred/gradient strip: cheaper to render,
-// and consistent with every other surface in the app now being solid instead
-// of translucent-over-blur.
-const SleekHeaderBackground = ({ colors }: { colors: ThemeColors }) => (
-  <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]}>
-    <View
-      style={{
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: colors.surfaceBorder,
-      }}
-    />
-  </View>
-);
 
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { ChangePasswordScreen } from '../screens/auth/ChangePasswordScreen';
@@ -121,33 +102,21 @@ const ChatStack = createNativeStackNavigator<ChatStackParams>();
 const RootStack = createNativeStackNavigator<RootStackParams>();
 const Tab = createBottomTabNavigator<TabParams>();
 
-// One push transition on both platforms: the native horizontal slide,
-// which keeps the iOS edge-swipe back gesture.
-const stackAnimation = 'slide_from_right';
-
-// Sleek screen options — modern minimal header with reduced height feel
-const makeScreenOptions = (colors: ThemeColors) => ({
-  headerStyle: { backgroundColor: 'transparent' },
-  headerTransparent: true,
+// One push transition on both platforms: the native horizontal slide, which
+// keeps the iOS edge-swipe back gesture. Under Reduce Motion it becomes a
+// cross-fade (Android's native slide ignores the system setting otherwise).
+// Every screen draws its own ScreenHeader, so the native header is off.
+const makeScreenOptions = (reduceMotion: boolean) => ({
+  headerShown: false,
   contentStyle: { backgroundColor: 'transparent' },
-  animation: stackAnimation as 'slide_from_right',
-  headerTintColor: colors.text,
-  headerTitleStyle: {
-    color: colors.text,
-    fontFamily: FONTS.displaySemi,
-    fontSize: FONT_SIZE.lg,
-    letterSpacing: -0.3,
-  },
-  headerShadowVisible: false,
-  headerBackground: () => <SleekHeaderBackground colors={colors} />,
-  headerBackTitleVisible: false,
+  animation: (reduceMotion ? 'fade' : 'slide_from_right') as 'fade' | 'slide_from_right',
 });
 
 const ProductsNavigator: React.FC = () => {
-  const colors = useThemeColors();
+  const reduceMotion = useReducedMotion();
 
   return (
-    <ProductsStack.Navigator screenOptions={makeScreenOptions(colors)}>
+    <ProductsStack.Navigator screenOptions={makeScreenOptions(reduceMotion)}>
       <ProductsStack.Screen name="ProductList" component={ProductsScreen} options={{ headerShown: false }} />
       <ProductsStack.Screen name="ProductDetail" component={ProductDetailScreen} options={{ headerShown: false }} />
     </ProductsStack.Navigator>
@@ -155,10 +124,10 @@ const ProductsNavigator: React.FC = () => {
 };
 
 const ChatNavigator: React.FC = () => {
-  const colors = useThemeColors();
+  const reduceMotion = useReducedMotion();
 
   return (
-    <ChatStack.Navigator screenOptions={makeScreenOptions(colors)}>
+    <ChatStack.Navigator screenOptions={makeScreenOptions(reduceMotion)}>
       <ChatStack.Screen name="ChatList" component={ChatListScreen} options={{ headerShown: false }} />
       <ChatStack.Screen name="ChatRoom" component={ChatRoomScreen} options={{ headerShown: false }} />
       <ChatStack.Screen name="AiCoach" component={AiCoachScreen} options={{ headerShown: false }} />
@@ -167,10 +136,10 @@ const ChatNavigator: React.FC = () => {
 };
 
 const ClassesNavigator: React.FC = () => {
-  const colors = useThemeColors();
+  const reduceMotion = useReducedMotion();
 
   return (
-    <ClassesStack.Navigator screenOptions={makeScreenOptions(colors)}>
+    <ClassesStack.Navigator screenOptions={makeScreenOptions(reduceMotion)}>
       <ClassesStack.Screen name="ClassSchedules" component={ClassesScreen} options={{ headerShown: false }} />
       <ClassesStack.Screen name="MyBookings" component={BookingsScreen} options={{ headerShown: false }} />
     </ClassesStack.Navigator>
@@ -186,17 +155,7 @@ const MainTabs: React.FC = () => {
     <Tab.Navigator
       tabBar={(props) => <FloatingTabBar {...props} />}
       screenOptions={{
-        headerStyle: { backgroundColor: 'transparent' },
-        headerTransparent: true,
-        headerTintColor: colors.text,
-        headerTitleStyle: {
-          color: colors.text,
-          fontFamily: FONTS.displaySemi,
-          fontSize: FONT_SIZE.lg,
-          letterSpacing: -0.3,
-        },
-        headerShadowVisible: false,
-        headerBackground: () => <SleekHeaderBackground colors={colors} />,
+        headerShown: false,
         sceneStyle: [styles.tabScene, { backgroundColor: colors.background }],
       }}
     >
@@ -224,7 +183,8 @@ const MainTabs: React.FC = () => {
 const navigationRef = createNavigationContainerRef<RootStackParams>();
 
 /** Focused-route names that show the floating tab bar. */
-const TAB_ROUTES = new Set(['Home', 'ClassSchedules', 'MyBookings', 'ChatList', 'CheckIns', 'Profile']);
+// Routes where the floating tab bar is visible (tab roots only — it hides once a nested stack pushes).
+const TAB_ROUTES = new Set(['Home', 'ClassSchedules', 'ChatList', 'CheckIns', 'Profile']);
 
 /**
  * A saved session exists but couldn't be verified (offline or server down).
@@ -261,7 +221,8 @@ export const AppNavigator: React.FC = () => {
 
   const isDark = theme === 'dark';
   const colors = useThemeColors();
-  const dynamicScreenOptions = makeScreenOptions(colors);
+  const reduceMotion = useReducedMotion();
+  const dynamicScreenOptions = makeScreenOptions(reduceMotion);
 
   if (isLoading) return <LoadingSpinner fullScreen />;
 
@@ -284,7 +245,7 @@ export const AppNavigator: React.FC = () => {
 
   if (!user) {
     content = (
-      <AuthStack.Navigator screenOptions={{ headerShown: false, animation: stackAnimation }}>
+      <AuthStack.Navigator screenOptions={dynamicScreenOptions}>
         <AuthStack.Screen name="Login" component={LoginScreen} />
       </AuthStack.Navigator>
     );
@@ -294,7 +255,7 @@ export const AppNavigator: React.FC = () => {
         <AuthStack.Screen
           name="ChangePassword"
           component={ChangePasswordScreen}
-          options={{ title: 'Set New Password', headerLeft: () => null }}
+          options={{ gestureEnabled: false }}
         />
       </AuthStack.Navigator>
     );

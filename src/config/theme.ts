@@ -256,6 +256,56 @@ export const TYPOGRAPHY = {
   eyebrow: { fontFamily: FONTS.bodySemi, fontSize: 11, letterSpacing: 1.4 },
   body: { fontFamily: FONTS.body, fontSize: 15, lineHeight: 22 },
   caption: { fontFamily: FONTS.body, fontSize: 12, lineHeight: 16 },
+  /** Section headings inside a screen ("This week", "Upcoming"). */
+  sectionTitle: { fontFamily: FONTS.displaySemi, fontSize: 16, letterSpacing: -0.2, lineHeight: 22 },
+  /** Titles on cards and list rows. */
+  cardTitle: { fontFamily: FONTS.bodySemi, fontSize: 15, lineHeight: 20 },
+  /** Emphasised small text: row metadata, pill labels. */
+  captionStrong: { fontFamily: FONTS.bodySemi, fontSize: 12, lineHeight: 16 },
+  /** Smallest legible size: stat labels under numbers, tab-bar labels. */
+  micro: { fontFamily: FONTS.bodySemi, fontSize: 10, lineHeight: 14, letterSpacing: 0.3 },
+  /** Bottom-sheet and dialog titles. */
+  sheetTitle: { fontFamily: FONTS.bodyExtra, fontSize: 16, lineHeight: 22 },
+  /** Secondary copy under a title: sheet messages, card descriptions. */
+  bodySm: { fontFamily: FONTS.body, fontSize: 13, lineHeight: 18 },
+} as const;
+
+/**
+ * Icon sizes. Pick by role, not by eye: inline with caption text → xs,
+ * in rows / chips / small buttons → sm, in buttons and headers → md,
+ * feature tiles → lg, empty-state / hero glyphs → xl.
+ */
+export const ICON = {
+  xs: 13,
+  sm: 16,
+  md: 18,
+  lg: 22,
+  xl: 28,
+} as const;
+
+/**
+ * Floating tab bar geometry (components/ui/FloatingTabBar). Screens never
+ * hard-code clearance for it — use `useBottomSpace()` instead.
+ */
+export const TAB_BAR = {
+  height: 64,
+  sideInset: 14,
+  /** Bottom offset when the device has no home-indicator inset. */
+  minBottom: 10,
+  /** Gap between the safe-area inset and the bar. */
+  gap: 2,
+} as const;
+
+/** Bottom-sheet geometry (see components/ui/BottomSheet). */
+export const SHEET = {
+  radius: 26,
+  paddingX: 18,
+  paddingTop: 10,
+  /** Added on top of the safe-area bottom inset. */
+  paddingBottom: 26,
+  maxHeight: '78%',
+  scrimDark: 'rgba(0,0,0,0.55)',
+  scrimLight: 'rgba(15,23,42,0.35)',
 } as const;
 
 export const GRADIENTS = {

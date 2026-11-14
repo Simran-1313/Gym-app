@@ -17,19 +17,24 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import Svg, { Circle, G } from 'react-native-svg';
-import Animated, { Layout } from 'react-native-reanimated';
+import Animated, { LinearTransition, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 
 import { useAuth } from '../../context/AuthContext';
 import {
   BLUR,
+  DARK_COLORS,
   FONTS,
+  ICON,
+  INPUT,
   RADIUS,
   SPACING,
   TYPOGRAPHY,
   type ThemeColors,
 } from '../../config/theme';
+import { DURATION, EASING } from '../../config/motion';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
 import { useThemeColors } from '../../hooks/useThemeColors';
 import { AnalyticsDataPoint, MemberProfile, MemberSubscription } from '../../types';
 import { getNotifications, getProfile } from '../../services/member.service';
@@ -40,6 +45,7 @@ import { HydrationCard } from '../../components/activity/HydrationCard';
 import { nextMilestone, startOfDay } from '../../utils/activity';
 import { RootStackParams, TabParams } from '../../navigation/AppNavigator';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
+import { SectionLabel } from '../../components/ui/SectionLabel';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { FitnessAvatar } from '../../components/ui/FitnessAvatar';
 import { GymLogo } from '../../components/ui/GymLogo';
@@ -58,7 +64,17 @@ const CARD_W = SCREEN_W - GUTTER * 2;
 
 /** Accent used on the photographic hero. Fixed to the bright lime in both
  *  themes — light mode's deep olive disappears against the dark photo. */
-const HERO_ACCENT = '#C7FF4A';
+const HERO_ACCENT = DARK_COLORS.primary;
+
+/** Height of the fixed top bar's content row (38pt controls + 10pt bottom pad). */
+const HEADER_ROW_H = 48;
+/** Scroll content starts this far below the safe-area top: bar row + a breathing gap. */
+const HEADER_CLEARANCE = HEADER_ROW_H + SPACING.sm + 2;
+
+/** BMI pip slides between readings — timed, no overshoot. */
+const PIP_TRANSITION = LinearTransition.duration(DURATION.base)
+  .easing(EASING.enter)
+  .reduceMotion(ReduceMotion.System);
 
 /** The IST calendar date of an instant, YYYY-MM-DD — the API buckets days in India time. */
 const istKey = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60000).toISOString().slice(0, 10);
@@ -90,23 +106,8 @@ const greetingIcon = (): keyof typeof Ionicons.glyphMap => {
 
 /* ─────────────────────── Sub-components ─────────────────────── */
 
-const SectionHeading: React.FC<{
-  title: string;
-  colors: ThemeColors;
-  action?: { label: string; onPress: () => void };
-}> = ({ title, colors, action }) => (
-  <View style={styles.sectionHead}>
-    <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
-    {action && (
-      <Pressable onPress={action.onPress} hitSlop={8} style={styles.sectionAction}>
-        <Text style={[styles.sectionActionText, { color: colors.textSecondary }]}>
-          {action.label}
-        </Text>
-        <Ionicons name="chevron-forward" size={13} color={colors.textSecondary} />
-      </Pressable>
-    )}
-  </View>
-);
+/** Text links ("View Details") are ~20pt tall; this brings them to a 44pt target. */
+const LINK_SLOP = { top: 12, bottom: 12, left: 8, right: 8 };
 
 /** One of the four stat tiles under the hero. */
 const MetricTile: React.FC<{
@@ -124,6 +125,8 @@ const MetricTile: React.FC<{
     <Pressable
       onPress={onPress}
       disabled={!onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}, ${status}`}
       style={({ pressed }) => [
         styles.tile,
         {
@@ -133,7 +136,7 @@ const MetricTile: React.FC<{
       ]}
     >
       <View style={[styles.tileIcon, { backgroundColor: `${tint}1F` }]}>
-        <Ionicons name={icon} size={15} color={tint} />
+        <Ionicons name={icon} size={ICON.sm} color={tint} />
       </View>
       <Text style={[styles.tileLabel, { color: colors.textSecondary }]} numberOfLines={1}>
         {label}
@@ -233,7 +236,7 @@ const EnergyDial: React.FC<{ progress: number }> = ({ progress }) => {
       </Svg>
       <View style={StyleSheet.absoluteFill}>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="flash" size={16} color={HERO_ACCENT} />
+          <Ionicons name="flash" size={ICON.sm} color={HERO_ACCENT} />
         </View>
       </View>
     </View>
@@ -246,9 +249,10 @@ export const HomeScreen: React.FC = () => {
   const { user, refreshUser, gym, theme, hasFeature } = useAuth();
   const nav = useNavigation<HomeNavProp>();
   const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('tab');
   const isDark = theme === 'dark';
   const colors = useThemeColors();
-  const onPrimary = '#FFFFFF';
+  const onPrimary = colors.white;
 
   const [refreshing, setRefreshing] = useState(false);
   const [profile, setProfile] = useState<MemberProfile | null>(null);
@@ -419,7 +423,7 @@ export const HomeScreen: React.FC = () => {
   // The hero's backdrop is a photograph: it cannot recolour, so that card is a
   // dark media surface in both themes and its copy is always light. The workout
   // card is still vector art that follows the theme, hence the two sets.
-  const onPhoto = '#FFFFFF';
+  const onPhoto = colors.white;
   const onPhotoMuted = 'rgba(255,255,255,0.68)';
   const onPhotoRule = 'rgba(255,255,255,0.16)';
   const onPhotoFill = 'rgba(255,255,255,0.10)';
@@ -463,6 +467,9 @@ export const HomeScreen: React.FC = () => {
                 setUnread(0);
                 nav.navigate('Notifications');
               }}
+              hitSlop={3}
+              accessibilityRole="button"
+              accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
               style={({ pressed }) => [
                 styles.iconBtn,
                 {
@@ -471,7 +478,7 @@ export const HomeScreen: React.FC = () => {
                 },
               ]}
             >
-              <Ionicons name="notifications-outline" size={18} color={colors.text} />
+              <Ionicons name="notifications-outline" size={ICON.md} color={colors.text} />
               {unread > 0 ? (
                 <View style={[styles.bellBadge, { backgroundColor: colors.danger, borderColor: colors.surface }]}>
                   <Text style={styles.bellBadgeText}>{unread > 9 ? '9+' : unread}</Text>
@@ -483,6 +490,9 @@ export const HomeScreen: React.FC = () => {
                 tap();
                 nav.navigate('Profile');
               }}
+              hitSlop={3}
+              accessibilityRole="button"
+              accessibilityLabel="Your profile"
             >
               <FitnessAvatar name={user?.name} uri={user?.avatarUrl} size={38} />
             </Pressable>
@@ -493,15 +503,15 @@ export const HomeScreen: React.FC = () => {
       <ScrollView
         style={styles.root}
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 110,
-          paddingTop: headerTop + 58,
+          paddingBottom: bottomSpace,
+          paddingTop: headerTop + HEADER_CLEARANCE,
         }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
             tintColor={colors.primary}
-            progressViewOffset={headerTop + 58}
+            progressViewOffset={headerTop + HEADER_CLEARANCE}
           />
         }
         showsVerticalScrollIndicator={false}
@@ -512,7 +522,7 @@ export const HomeScreen: React.FC = () => {
         <View style={styles.greetBlock}>
           <View style={styles.greetCopy}>
             <View style={styles.greetRow}>
-              <Ionicons name={greetingIcon()} size={15} color={colors.textSecondary} />
+              <Ionicons name={greetingIcon()} size={ICON.sm} color={colors.textSecondary} />
               <Text style={[styles.greetLabel, { color: colors.textSecondary }]}>
                 {greeting()},
               </Text>
@@ -530,6 +540,8 @@ export const HomeScreen: React.FC = () => {
               tap();
               nav.navigate('Challenges');
             }}
+            accessibilityRole="button"
+            accessibilityLabel={`${streak} day streak. Open challenges`}
             style={({ pressed }) => [
               styles.streakPill,
               {
@@ -538,7 +550,7 @@ export const HomeScreen: React.FC = () => {
               },
             ]}
           >
-            <Ionicons name="flame" size={17} color={colors.tint.energy} />
+            <Ionicons name="flame" size={ICON.sm} color={colors.tint.energy} />
             <View style={styles.streakCopy}>
               <Text style={[styles.streakTitle, { color: colors.text }]}>
                 {streak} Day{streak === 1 ? '' : 's'}
@@ -552,7 +564,7 @@ export const HomeScreen: React.FC = () => {
                 })()}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={13} color={colors.textMuted} />
+            <Ionicons name="chevron-forward" size={ICON.xs} color={colors.textMuted} />
           </Pressable>
         </View>
 
@@ -564,6 +576,8 @@ export const HomeScreen: React.FC = () => {
                 tap();
                 nav.navigate('Membership');
               }}
+              accessibilityRole="button"
+              accessibilityHint="Opens your membership"
               style={({ pressed }) => [
                 styles.subStatusCard,
                 {
@@ -604,6 +618,8 @@ export const HomeScreen: React.FC = () => {
               tap();
               nav.navigate('Activity');
             }}
+            accessibilityRole="button"
+            accessibilityLabel={`Today's energy ${energyScore} percent. ${energyCopy} Open activity dashboard`}
             style={({ pressed }) => [
               styles.heroCard,
               { borderColor: colors.cardBorder, opacity: pressed ? 0.94 : 1 },
@@ -653,7 +669,7 @@ export const HomeScreen: React.FC = () => {
                 </View>
               ))}
               <View style={[styles.heroArrow, { backgroundColor: 'rgba(199,255,74,0.18)' }]}>
-                <Ionicons name="arrow-forward" size={15} color={HERO_ACCENT} />
+                <Ionicons name="arrow-forward" size={ICON.sm} color={HERO_ACCENT} />
               </View>
             </View>
           </Pressable>
@@ -733,6 +749,8 @@ export const HomeScreen: React.FC = () => {
 
               <Pressable
                 onPress={handleCreateWorkout}
+                accessibilityRole="button"
+                accessibilityLabel="View workout plan"
                 style={({ pressed }) => [
                   styles.workoutBtn,
                   {
@@ -742,18 +760,22 @@ export const HomeScreen: React.FC = () => {
                 ]}
               >
                 <Text style={[styles.workoutBtnText, { color: onArt }]}>View Plan</Text>
-                <Ionicons name="arrow-forward" size={14} color={onArt} />
+                <Ionicons name="arrow-forward" size={ICON.xs} color={onArt} />
               </Pressable>
             </View>
 
+            {/* Same action as "View Plan" — a large thumb target, hidden from
+                screen readers so the action isn't announced twice. */}
             <Pressable
               onPress={handleCreateWorkout}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
               style={({ pressed }) => [
                 styles.playFab,
                 { backgroundColor: colors.primarySolid, transform: [{ scale: pressed ? 0.93 : 1 }] },
               ]}
             >
-              <Ionicons name="play" size={21} color={onPrimary} style={{ marginLeft: 2 }} />
+              <Ionicons name="play" size={ICON.lg} color={onPrimary} style={styles.playGlyph} />
             </Pressable>
           </View>
         </View>
@@ -765,19 +787,21 @@ export const HomeScreen: React.FC = () => {
             <View style={styles.weekHead}>
               <View style={styles.weekTitleRow}>
                 <View style={[styles.weekIcon, { backgroundColor: colors.primarySoft }]}>
-                  <Ionicons name="stats-chart" size={13} color={colors.primary} />
+                  <Ionicons name="stats-chart" size={ICON.xs} color={colors.primary} />
                 </View>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>Weekly Progress</Text>
+                <Text style={[styles.cardTitle, { color: colors.text }]} accessibilityRole="header">Weekly Progress</Text>
               </View>
               <Pressable
                 onPress={() => nav.navigate('Activity')}
-                hitSlop={8}
+                hitSlop={LINK_SLOP}
                 style={styles.sectionAction}
+                accessibilityRole="button"
+                accessibilityLabel="View weekly progress details"
               >
                 <Text style={[styles.sectionActionText, { color: colors.textSecondary }]}>
                   View Details
                 </Text>
-                <Ionicons name="chevron-forward" size={13} color={colors.textSecondary} />
+                <Ionicons name="chevron-forward" size={ICON.xs} color={colors.textSecondary} />
               </Pressable>
             </View>
 
@@ -805,6 +829,7 @@ export const HomeScreen: React.FC = () => {
               if (hasFeature('aiFeatures')) nav.navigate('Chat');
               else nav.navigate('Activity');
             }}
+            accessibilityRole="button"
             style={({ pressed }) => [
               styles.coachCard,
               {
@@ -815,7 +840,7 @@ export const HomeScreen: React.FC = () => {
             ]}
           >
             <View style={[styles.coachIcon, { backgroundColor: colors.primarySolid }]}>
-              <Ionicons name="sparkles" size={15} color={onPrimary} />
+              <Ionicons name="sparkles" size={ICON.sm} color={onPrimary} />
             </View>
             <View style={styles.coachCopy}>
               <Text style={[styles.coachTitle, { color: colors.primary }]}>
@@ -825,7 +850,7 @@ export const HomeScreen: React.FC = () => {
                 {summary.aiInsight}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={15} color={colors.primary} />
+            <Ionicons name="chevron-forward" size={ICON.sm} color={colors.primary} />
           </Pressable>
         </View>
         ) : null}
@@ -837,7 +862,7 @@ export const HomeScreen: React.FC = () => {
 
         {/* ── Quick actions ── */}
         <View style={styles.block}>
-          <SectionHeading title="Quick Actions" colors={colors} />
+          <SectionLabel title="Quick Actions" variant="heading" style={styles.quickActionsLabel} />
           <View style={styles.actionGrid}>
             {(
               [
@@ -858,6 +883,8 @@ export const HomeScreen: React.FC = () => {
                     tap();
                     a.onPress();
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel={a.title}
                   style={({ pressed }) => [
                     styles.actionBtn,
                     {
@@ -867,7 +894,7 @@ export const HomeScreen: React.FC = () => {
                   ]}
                 >
                   <View style={[styles.actionIcon, { backgroundColor: `${a.tint}1F` }]}>
-                    <Ionicons name={a.icon} size={19} color={a.tint} />
+                    <Ionicons name={a.icon} size={ICON.md} color={a.tint} />
                   </View>
                   <Text style={[styles.actionLabel, { color: colors.text }]} numberOfLines={1}>
                     {a.title}
@@ -885,6 +912,8 @@ export const HomeScreen: React.FC = () => {
               tap();
               nav.navigate('Classes');
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Book a class. See this week's schedule"
             style={({ pressed }) => [
               styles.upcomingCard,
               {
@@ -894,7 +923,7 @@ export const HomeScreen: React.FC = () => {
             ]}
           >
             <View style={[styles.upcomingIcon, { backgroundColor: colors.primarySoft }]}>
-              <Ionicons name="calendar" size={19} color={colors.primary} />
+              <Ionicons name="calendar" size={ICON.md} color={colors.primary} />
             </View>
             <View style={styles.upcomingCopy}>
               <Text style={[styles.upcomingTitle, { color: colors.text }]}>Book a Class</Text>
@@ -916,9 +945,9 @@ export const HomeScreen: React.FC = () => {
             <View style={styles.weekHead}>
               <View style={styles.weekTitleRow}>
                 <View style={[styles.weekIcon, { backgroundColor: `${bmiColor}1F` }]}>
-                  <Ionicons name="body" size={13} color={bmiColor} />
+                  <Ionicons name="body" size={ICON.xs} color={bmiColor} />
                 </View>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>Body Mass Index</Text>
+                <Text style={[styles.cardTitle, { color: colors.text }]} accessibilityRole="header">Body Mass Index</Text>
               </View>
               <View style={[styles.bmiBadge, { backgroundColor: `${bmiColor}1F` }]}>
                 <Text style={[styles.bmiBadgeText, { color: bmiColor }]}>{bmiCategory}</Text>
@@ -947,8 +976,8 @@ export const HomeScreen: React.FC = () => {
               <View style={styles.bmiControls}>
                 {(
                   [
-                    { label: 'Weight (kg)', value: weight, set: setWeight, min: 30, max: 250 },
-                    { label: 'Height (cm)', value: height, set: setHeight, min: 100, max: 230 },
+                    { label: 'Weight (kg)', name: 'weight', unit: 'kg', value: weight, set: setWeight, min: 30, max: 250 },
+                    { label: 'Height (cm)', name: 'height', unit: 'cm', value: height, set: setHeight, min: 100, max: 230 },
                   ] as const
                 ).map((c) => {
                   const atMin = c.value <= c.min;
@@ -960,8 +989,11 @@ export const HomeScreen: React.FC = () => {
                       </Text>
                       <View style={[styles.bmiStepper, { backgroundColor: colors.inset }]}>
                         <Pressable
-                          hitSlop={8}
+                          hitSlop={4}
                           disabled={atMin}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Decrease ${c.name}`}
+                          accessibilityHint={`Currently ${c.value} ${c.unit}`}
                           onPress={() => {
                             Haptics.selectionAsync().catch(() => {});
                             c.set((v) => Math.max(c.min, (v ?? c.min) - 1));
@@ -973,7 +1005,7 @@ export const HomeScreen: React.FC = () => {
                         >
                           <Ionicons
                             name="remove"
-                            size={18}
+                            size={ICON.md}
                             color={atMin ? colors.textFaint : colors.textSecondary}
                           />
                         </Pressable>
@@ -984,8 +1016,11 @@ export const HomeScreen: React.FC = () => {
                           {c.value}
                         </Text>
                         <Pressable
-                          hitSlop={8}
+                          hitSlop={4}
                           disabled={atMax}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Increase ${c.name}`}
+                          accessibilityHint={`Currently ${c.value} ${c.unit}`}
                           onPress={() => {
                             Haptics.selectionAsync().catch(() => {});
                             c.set((v) => Math.min(c.max, (v ?? c.max) + 1));
@@ -997,7 +1032,7 @@ export const HomeScreen: React.FC = () => {
                         >
                           <Ionicons
                             name="add"
-                            size={18}
+                            size={ICON.md}
                             color={atMax ? colors.textFaint : colors.primary}
                           />
                         </Pressable>
@@ -1014,7 +1049,7 @@ export const HomeScreen: React.FC = () => {
               <View style={[styles.bmiSeg, { backgroundColor: colors.warning, flex: 0.5 }]} />
               <View style={[styles.bmiSeg, { backgroundColor: colors.danger, flex: 1 }]} />
               <Animated.View
-                layout={Layout.springify()}
+                layout={PIP_TRANSITION}
                 style={[
                   styles.bmiPip,
                   {
@@ -1049,16 +1084,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GUTTER,
-    paddingBottom: 10,
+    height: HEADER_ROW_H,
+    paddingBottom: SPACING.sm + 2,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
-  wordmark: {
-    fontFamily: FONTS.displaySemi,
-    fontSize: 15,
-    letterSpacing: 2.6,
-    flexShrink: 1,
-  },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm + 2, flexShrink: 1 },
+  // The one branded header in the app: a letter-spaced wordmark instead of a title.
+  wordmark: { ...TYPOGRAPHY.sectionTitle, fontSize: 15, letterSpacing: 2.6, flexShrink: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm + 2 },
   bellBadge: {
     position: 'absolute',
     top: -3,
@@ -1066,12 +1098,12 @@ const styles = StyleSheet.create({
     minWidth: 17,
     height: 17,
     paddingHorizontal: 4,
-    borderRadius: 9,
+    borderRadius: RADIUS.full,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bellBadgeText: { color: '#FFFFFF', fontSize: 9.5, fontFamily: FONTS.bodyBold },
+  bellBadgeText: { color: DARK_COLORS.white, fontSize: 10, lineHeight: 12, fontFamily: FONTS.bodyBold },
   iconBtn: {
     width: 38,
     height: 38,
@@ -1094,40 +1126,42 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   greetCopy: { flex: 1 },
-  greetRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  greetRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs + 2 },
   greetLabel: { ...TYPOGRAPHY.body, fontFamily: FONTS.bodyMedium },
   greetName: { ...TYPOGRAPHY.hero, marginTop: 1 },
-  greetQuote: { ...TYPOGRAPHY.caption, marginTop: 3, fontSize: 13 },
+  greetQuote: { ...TYPOGRAPHY.bodySm, marginTop: 2 },
 
   // `.sub-status-card` — a slim membership-renewal nudge above the hero.
   subStatusCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACING.sm + 2,
     borderRadius: RADIUS.lg,
     borderWidth: StyleSheet.hairlineWidth * 1.5,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    minHeight: 56,
+    paddingVertical: SPACING.sm + 4,
+    paddingHorizontal: SPACING.md,
   },
-  subStatusDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  subStatusDot: { width: 8, height: 8, borderRadius: RADIUS.full, flexShrink: 0 },
   subStatusCopy: { flex: 1 },
-  subStatusTitle: { fontSize: 12.5, fontFamily: FONTS.bodyBold },
-  subStatusSub: { fontSize: 11, marginTop: 2 },
-  subStatusCta: { fontSize: 12, fontFamily: FONTS.bodyBold },
+  subStatusTitle: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodyBold },
+  subStatusSub: { ...TYPOGRAPHY.caption, fontSize: 11, lineHeight: 14, marginTop: 2 },
+  subStatusCta: { ...TYPOGRAPHY.captionStrong, fontFamily: FONTS.bodyBold },
   streakPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingLeft: 12,
-    paddingRight: 10,
-    paddingVertical: 9,
+    gap: SPACING.sm,
+    minHeight: INPUT.hitTarget,
+    paddingLeft: SPACING.sm + 4,
+    paddingRight: SPACING.sm + 2,
+    paddingVertical: SPACING.sm,
     borderRadius: RADIUS.full,
     borderWidth: StyleSheet.hairlineWidth * 1.5,
-    marginTop: 4,
+    marginTop: SPACING.xs,
   },
   streakCopy: { alignItems: 'flex-start' },
-  streakTitle: { fontFamily: FONTS.bodySemi, fontSize: 13.5, letterSpacing: -0.2 },
-  streakSub: { fontFamily: FONTS.body, fontSize: 10.5, marginTop: 1 },
+  streakTitle: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi, fontSize: 14, letterSpacing: -0.2 },
+  streakSub: { ...TYPOGRAPHY.caption, fontSize: 11, lineHeight: 14, marginTop: 1 },
 
   /* Hero */
   heroCard: {
@@ -1145,7 +1179,7 @@ const styles = StyleSheet.create({
   },
   heroCopy: { flex: 1 },
   eyebrow: { ...TYPOGRAPHY.eyebrow },
-  heroValue: { ...TYPOGRAPHY.display, marginTop: 6 },
+  heroValue: { ...TYPOGRAPHY.display, marginTop: SPACING.xs + 2 },
   heroSub: { ...TYPOGRAPHY.body, marginTop: 2 },
   heroBadge: {
     width: 44,
@@ -1164,12 +1198,12 @@ const styles = StyleSheet.create({
     marginTop: 'auto',
     borderTopWidth: 1,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
-    gap: 4,
+    paddingVertical: SPACING.sm + 4,
+    gap: SPACING.xs,
   },
-  heroStat: { flex: 1, paddingHorizontal: 8 },
-  heroStatLabel: { fontFamily: FONTS.body, fontSize: 10.5 },
-  heroStatValue: { fontFamily: FONTS.displaySemi, fontSize: 15, marginTop: 2, letterSpacing: -0.2 },
+  heroStat: { flex: 1, paddingHorizontal: SPACING.sm },
+  heroStatLabel: { ...TYPOGRAPHY.caption, fontSize: 11, lineHeight: 14 },
+  heroStatValue: { ...TYPOGRAPHY.sectionTitle, fontSize: 15, lineHeight: 20, marginTop: 2 },
   heroArrow: {
     width: 32,
     height: 32,
@@ -1179,12 +1213,12 @@ const styles = StyleSheet.create({
   },
 
   /* Metric tiles */
-  tileGrid: { flexDirection: 'row', gap: 9 },
+  tileGrid: { flexDirection: 'row', gap: SPACING.sm },
   tileWrap: { flex: 1 },
   tile: {
     borderRadius: RADIUS.md,
     borderWidth: StyleSheet.hairlineWidth * 1.5,
-    padding: 11,
+    padding: SPACING.sm + 2,
     minHeight: 108,
   },
   tileIcon: {
@@ -1193,13 +1227,13 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 9,
+    marginBottom: SPACING.sm,
   },
-  tileLabel: { fontFamily: FONTS.body, fontSize: 10.5 },
-  tileValue: { fontFamily: FONTS.displaySemi, fontSize: 19, letterSpacing: -0.5, marginTop: 2 },
-  tileStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
-  tileDot: { width: 5, height: 5, borderRadius: 2.5 },
-  tileStatus: { fontFamily: FONTS.body, fontSize: 9.5, flex: 1 },
+  tileLabel: { ...TYPOGRAPHY.caption, fontSize: 11, lineHeight: 14 },
+  tileValue: { ...TYPOGRAPHY.title, fontSize: 20, lineHeight: 26, letterSpacing: -0.5, marginTop: 2 },
+  tileStatusRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, marginTop: SPACING.xs + 2 },
+  tileDot: { width: 5, height: 5, borderRadius: RADIUS.full },
+  tileStatus: { ...TYPOGRAPHY.micro, fontFamily: FONTS.body, letterSpacing: 0, flex: 1 },
 
   /* Today's workout */
   workoutCard: {
@@ -1210,20 +1244,22 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   workoutBody: { padding: SPACING.md + 2, paddingRight: 88 },
-  workoutTitle: { ...TYPOGRAPHY.title, marginTop: 6 },
-  workoutMeta: { ...TYPOGRAPHY.caption, fontSize: 12.5, marginTop: 3 },
+  workoutTitle: { ...TYPOGRAPHY.title, marginTop: SPACING.xs + 2 },
+  workoutMeta: { ...TYPOGRAPHY.bodySm, marginTop: 2 },
+  // Same 44pt height as AnimatedButton size="sm"; keeps its on-artwork colours.
   workoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
     alignSelf: 'flex-start',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    height: INPUT.hitTarget,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.full,
     borderWidth: 1,
-    marginTop: 14,
+    marginTop: SPACING.md,
   },
-  workoutBtnText: { fontFamily: FONTS.bodySemi, fontSize: 13 },
+  workoutBtnText: { ...TYPOGRAPHY.label, fontFamily: FONTS.bodySemi },
+  playGlyph: { marginLeft: 2 },
   playFab: {
     position: 'absolute',
     right: SPACING.md + 2,
@@ -1236,14 +1272,14 @@ const styles = StyleSheet.create({
   },
 
   /* Cards */
-  cardTitle: { ...TYPOGRAPHY.heading, fontSize: 16 },
+  cardTitle: TYPOGRAPHY.sectionTitle,
   weekHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: SPACING.md,
   },
-  weekTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 9, flexShrink: 1 },
+  weekTitleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, flexShrink: 1 },
   weekIcon: {
     width: 26,
     height: 26,
@@ -1251,29 +1287,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: SPACING.sm + 2,
-  },
-  sectionTitle: { ...TYPOGRAPHY.heading, fontSize: 16 },
+  quickActionsLabel: { marginBottom: SPACING.sm + 2 },
   sectionAction: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  sectionActionText: { fontFamily: FONTS.bodyMedium, fontSize: 12.5 },
+  sectionActionText: TYPOGRAPHY.label,
 
   /* Weekly strip */
   weekStrip: { flexDirection: 'row', justifyContent: 'space-between' },
   dayCol: { alignItems: 'center', flex: 1 },
-  dayLabel: { fontSize: 11 },
-  dayRingSlot: { height: 32, justifyContent: 'center', marginTop: 8 },
-  dayToday: { fontFamily: FONTS.bodyMedium, fontSize: 9.5, marginTop: 3 },
+  dayLabel: { ...TYPOGRAPHY.caption, fontSize: 11, lineHeight: 14 },
+  dayRingSlot: { height: 32, justifyContent: 'center', marginTop: SPACING.sm },
+  dayToday: { ...TYPOGRAPHY.micro, fontFamily: FONTS.bodyMedium, letterSpacing: 0, marginTop: 2 },
 
   /* Coach */
   coachCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 14,
+    gap: SPACING.sm + 4,
+    padding: SPACING.md,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
   },
@@ -1285,16 +1315,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   coachCopy: { flex: 1 },
-  coachTitle: { fontFamily: FONTS.bodySemi, fontSize: 12.5, marginBottom: 2 },
-  coachText: { fontFamily: FONTS.body, fontSize: 13, lineHeight: 18.5 },
+  coachTitle: { ...TYPOGRAPHY.captionStrong, fontSize: 13, marginBottom: 2 },
+  coachText: TYPOGRAPHY.bodySm,
 
   /* Quick actions */
-  actionGrid: { flexDirection: 'row', gap: 9 },
+  actionGrid: { flexDirection: 'row', gap: SPACING.sm },
   actionWrap: { flex: 1 },
   actionBtn: {
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 6,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.xs + 2,
     borderRadius: RADIUS.md,
     borderWidth: StyleSheet.hairlineWidth * 1.5,
   },
@@ -1304,16 +1334,16 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: SPACING.sm,
   },
-  actionLabel: { fontFamily: FONTS.bodyMedium, fontSize: 11 },
+  actionLabel: { ...TYPOGRAPHY.caption, fontFamily: FONTS.bodyMedium, fontSize: 11, lineHeight: 14 },
 
   /* Upcoming */
   upcomingCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 13,
+    gap: SPACING.sm + 4,
+    padding: SPACING.md,
     borderRadius: RADIUS.lg,
     borderWidth: StyleSheet.hairlineWidth * 1.5,
   },
@@ -1325,34 +1355,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   upcomingCopy: { flex: 1 },
-  upcomingTitle: { fontFamily: FONTS.displaySemi, fontSize: 15, letterSpacing: -0.2 },
-  upcomingSub: { fontFamily: FONTS.body, fontSize: 12, marginTop: 2 },
-  upcomingCta: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: RADIUS.full },
-  upcomingCtaText: { fontFamily: FONTS.bodySemi, fontSize: 12.5 },
+  upcomingTitle: TYPOGRAPHY.sectionTitle,
+  upcomingSub: { ...TYPOGRAPHY.caption, marginTop: 2 },
+  // Decorative: the whole card is the target.
+  upcomingCta: { paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderRadius: RADIUS.full },
+  upcomingCtaText: { ...TYPOGRAPHY.captionStrong, fontSize: 13 },
 
   /* BMI */
-  bmiBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.full },
-  bmiBadgeText: { fontFamily: FONTS.bodySemi, fontSize: 11 },
-  bmiRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.lg, marginTop: 4 },
+  bmiBadge: { paddingHorizontal: SPACING.sm + 2, paddingVertical: SPACING.xs, borderRadius: RADIUS.full },
+  bmiBadgeText: { ...TYPOGRAPHY.captionStrong, fontSize: 11, lineHeight: 14 },
+  bmiRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.lg, marginTop: SPACING.xs },
   // Fixed width: the widest realistic reading ("250.0") at this size/weight
   // never needs more room than this, so the steppers beside it hold still.
   bmiHero: { width: 96 },
-  bmiValue: {
-    fontFamily: FONTS.displayBold,
-    fontSize: 40,
-    letterSpacing: -1.5,
-    fontVariant: ['tabular-nums'],
-  },
-  bmiUnit: { fontFamily: FONTS.bodyMedium, fontSize: 12, marginTop: 2 },
-  bmiControls: { flex: 1, gap: 12 },
+  bmiValue: { ...TYPOGRAPHY.hero, fontSize: 40, lineHeight: 46, letterSpacing: -1.5, fontVariant: ['tabular-nums'] },
+  bmiUnit: { ...TYPOGRAPHY.caption, fontFamily: FONTS.bodyMedium, marginTop: 2 },
+  bmiControls: { flex: 1, gap: SPACING.sm + 4 },
   bmiControl: {},
-  bmiControlLabel: { fontFamily: FONTS.bodyMedium, fontSize: 11, marginBottom: 6 },
+  bmiControlLabel: { ...TYPOGRAPHY.caption, fontFamily: FONTS.bodyMedium, fontSize: 11, lineHeight: 14, marginBottom: SPACING.xs + 2 },
   bmiStepper: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderRadius: RADIUS.md,
-    paddingHorizontal: 4,
+    paddingHorizontal: SPACING.xs,
   },
   // Fixed square touch targets — an Ionicon at a fixed `size` prop is already
   // pixel-stable, but the *tap target* around it staying fixed too is what
@@ -1368,7 +1394,7 @@ const styles = StyleSheet.create({
   // between two icons") — weight swings from 2 digits to 3, height stays 3,
   // and neither should visibly nudge the icons flanking it.
   bmiControlValue: {
-    fontFamily: FONTS.displaySemi,
+    ...TYPOGRAPHY.sectionTitle,
     fontSize: 15,
     fontVariant: ['tabular-nums'],
     minWidth: 34,
@@ -1387,6 +1413,6 @@ const styles = StyleSheet.create({
     top: -3,
     width: 3,
     height: 12,
-    borderRadius: 2,
+    borderRadius: RADIUS.full,
   },
 });

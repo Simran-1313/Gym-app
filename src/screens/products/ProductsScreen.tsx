@@ -7,21 +7,24 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonActions, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { getProducts } from '../../services/pos.service';
 import { Product } from '../../types';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
+import { AnimatedChip } from '../../components/ui/AnimatedChip';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { FONTS, INPUT_TEXT, RADIUS, SEARCH } from '../../config/theme';
+import { ICON, INPUT, RADIUS, SPACING, TYPOGRAPHY } from '../../config/theme';
+import { SearchField } from '../../components/ui/SearchField';
+import { Skeleton, SkeletonBlock } from '../../components/ui/SkeletonLoader';
+import { useBottomSpace } from '../../hooks/useBottomSpace';
+import { userMessage } from '../../utils/userMessage';
 import { ProductsStackParams } from '../../navigation/AppNavigator';
 import { AnimatedScreen } from '../../components/ui/AnimatedScreen';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
@@ -30,10 +33,8 @@ import { GlassOverlay } from '../../components/ui/GlassOverlay';
 import { StaggerItem } from '../../components/ui/StaggerItem';
 import { useThemeColors } from '../../hooks/useThemeColors';
 
-/** `.scroll { padding: 0 18px 18px }` */
-const GUTTER = 18;
-/** `.shop-grid { gap: 12px }` */
-const GRID_GAP = 12;
+const GUTTER = SPACING.gutter;
+const GRID_GAP = SPACING.md - 4;
 /** Below this, the prototype swaps the category tag for a scarcity tag. */
 const LOW_STOCK = 3;
 
@@ -81,6 +82,8 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, index, width, onPres
       <Pressable
         onPress={() => onPress(product.id)}
         style={({ pressed }) => (pressed ? styles.cardPressed : null)}
+        accessibilityRole="button"
+        accessibilityLabel={`${product.name}, ${formatPrice(product.price)}${tag ? `, ${tag.label}` : ''}`}
       >
         <GlassCard noPadding innerStyle={styles.cardInner}>
           {/* `.product-img` — 96px tall, 16px radius, tag pinned top-left */}
@@ -94,7 +97,7 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, index, width, onPres
                 end={{ x: 0.75, y: 1 }}
                 style={styles.imagePlaceholder}
               >
-                <Ionicons name="cube-outline" size={26} color={colors.textFaint} />
+                <Ionicons name="cube-outline" size={ICON.xl} color={colors.textFaint} />
               </LinearGradient>
             )}
 
@@ -112,12 +115,14 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, index, width, onPres
           </Text>
           <Text style={[styles.price, { color: colors.text }]}>{formatPrice(product.price)}</Text>
 
-          {/* `.btn-ghost` — 12px label, hairline pill. Built inline rather than
-              with AnimatedButton: that component's ghost variant is a 44px-tall
-              14px button, far too large for a 12px-padded grid card. */}
+          {/* Hairline pill on overlayBorder (AnimatedButton's ghost uses a
+              different border token, so this stays local to keep its look). */}
           <Pressable
             disabled={!product.inStock}
             onPress={() => onAskTrainer(product)}
+            accessibilityRole="button"
+            accessibilityLabel={`Ask a trainer about ${product.name}`}
+            accessibilityState={{ disabled: !product.inStock }}
             style={({ pressed }) => [
               styles.ghostBtn,
               { borderColor: colors.overlayBorder },
@@ -135,7 +140,7 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, index, width, onPres
 
 export const ProductsScreen: React.FC = () => {
   const nav = useNavigation<NativeStackNavigationProp<ProductsStackParams>>();
-  const insets = useSafeAreaInsets();
+  const bottomSpace = useBottomSpace('screen');
   const { width: windowWidth } = useWindowDimensions();
   const colors = useThemeColors();
 
@@ -186,7 +191,7 @@ export const ProductsScreen: React.FC = () => {
         setPage(pageNum);
         setHasNext(result.meta.hasNext);
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Failed to load products');
+        setError(userMessage(err, 'Products didn’t load. Check your connection and try again.'));
       }
     },
     [searchQuery, selectedCategory, rememberCategories],
@@ -220,14 +225,20 @@ export const ProductsScreen: React.FC = () => {
 
   const chips = useMemo(() => [null, ...categories], [categories]);
 
-  if (loading) {
-    return (
-      <AnimatedScreen>
-        <ScreenHeader title="Products" onBack={nav.canGoBack() ? () => nav.goBack() : undefined} />
-        <LoadingSpinner fullScreen />
-      </AnimatedScreen>
-    );
-  }
+  // While loading, the header, search and filter chips stay where they are;
+  // only the grid shows placeholders, so a filter tap never blanks the screen.
+  const gridSkeleton = (
+    <Skeleton style={styles.skeletonGrid}>
+      {[0, 1, 2, 3].map((i) => (
+        <View key={i} style={{ width: cardWidth, gap: SPACING.sm }}>
+          <SkeletonBlock height={96} radius={RADIUS.md} />
+          <SkeletonBlock width="80%" height={12} />
+          <SkeletonBlock width="40%" height={12} />
+          <SkeletonBlock height={INPUT.hitTarget} radius={RADIUS.full} />
+        </View>
+      ))}
+    </Skeleton>
+  );
 
   return (
     <AnimatedScreen>
@@ -239,12 +250,12 @@ export const ProductsScreen: React.FC = () => {
         style={styles.root}
         contentContainerStyle={{
           paddingHorizontal: GUTTER,
-          paddingTop: 8,
-          paddingBottom: insets.bottom + GUTTER + 10,
+          paddingTop: SPACING.sm,
+          paddingBottom: bottomSpace,
         }}
         columnWrapperStyle={styles.row}
         numColumns={2}
-        data={products}
+        data={loading ? [] : products}
         keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
@@ -260,35 +271,16 @@ export const ProductsScreen: React.FC = () => {
         onEndReachedThreshold={0.3}
         ListHeaderComponent={
           <View>
-            {/* `.search-bar` */}
-            <View
-              style={[
-                styles.searchBar,
-                { backgroundColor: colors.surface, borderColor: colors.cardBorder },
-              ]}
-            >
-              <Ionicons name="search-outline" size={SEARCH.iconSize} color={colors.textMuted} />
-              <TextInput
-                style={[styles.searchInput, { color: colors.text }]}
-                placeholder="Search products…"
-                placeholderTextColor={colors.textMuted}
-                value={search}
-                onChangeText={setSearch}
-                onSubmitEditing={() => setSearchQuery(search)}
-                returnKeyType="search"
-              />
-              {search.length > 0 ? (
-                <Pressable
-                  onPress={() => {
-                    setSearch('');
-                    setSearchQuery('');
-                  }}
-                  hitSlop={8}
-                >
-                  <Ionicons name="close-circle" size={SEARCH.iconSize} color={colors.textMuted} />
-                </Pressable>
-              ) : null}
-            </View>
+            <SearchField
+              value={search}
+              onChangeText={(t) => {
+                setSearch(t);
+                if (!t) setSearchQuery('');
+              }}
+              onSubmitEditing={() => setSearchQuery(search)}
+              placeholder="Search products…"
+              style={styles.searchBar}
+            />
 
             {/* `.filter-row` — horizontally scrolling pills */}
             {categories.length > 0 ? (
@@ -298,36 +290,29 @@ export const ProductsScreen: React.FC = () => {
                 contentContainerStyle={styles.filterRow}
                 style={styles.filterRowOuter}
               >
-                {chips.map((cat) => {
-                  const active = selectedCategory === cat;
-                  return (
-                    <Pressable
-                      key={cat ?? '__all'}
-                      onPress={() => setSelectedCategory(cat)}
-                      style={[
-                        styles.chip,
-                        active
-                          ? { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder }
-                          : { backgroundColor: colors.surface, borderColor: colors.cardBorder },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: active ? colors.primary : colors.textSecondary },
-                        ]}
-                      >
-                        {cat ?? 'All'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                {chips.map((cat, i) => (
+                  <AnimatedChip
+                    key={cat ?? '__all'}
+                    index={i}
+                    label={cat ?? 'All'}
+                    selected={selectedCategory === cat}
+                    onPress={() => setSelectedCategory(cat)}
+                    palette={{
+                      selectedBg: colors.primarySoft,
+                      selectedBorder: colors.primaryBorder,
+                      selectedText: colors.primary,
+                      idleBg: colors.surface,
+                      idleBorder: colors.cardBorder,
+                      idleText: colors.textSecondary,
+                    }}
+                  />
+                ))}
               </ScrollView>
             ) : (
               <View style={styles.headerSpacer} />
             )}
 
-            {error ? (
+            {error && !loading ? (
               <EmptyState
                 icon="warning-outline"
                 title="Couldn’t load products"
@@ -342,7 +327,9 @@ export const ProductsScreen: React.FC = () => {
           </View>
         }
         ListEmptyComponent={
-          !error ? (
+          loading ? (
+            gridSkeleton
+          ) : !error ? (
             <EmptyState
               icon="bag-handle-outline"
               title="The shelves are being stocked"
@@ -389,70 +376,49 @@ export const ProductsScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  /* `.shop-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px }` */
   row: { gap: GRID_GAP, marginBottom: GRID_GAP },
   headerSpacer: { height: 2 },
+  skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP },
 
-  /* `.search-bar { gap:8; radius:14; padding:11px 14px; margin-bottom:14px }` */
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SEARCH.gap,
-    paddingHorizontal: SEARCH.paddingHorizontal,
-    height: SEARCH.height,
-    borderRadius: SEARCH.radius,
-    borderWidth: 1,
-    marginBottom: 14,
-  },
-  searchInput: { ...INPUT_TEXT, fontSize: SEARCH.fontSize },
+  searchBar: { marginBottom: SPACING.md - 2 },
 
-  /* `.filter-row { gap:8; padding:2px 2px 16px }` */
   filterRowOuter: { marginHorizontal: -GUTTER },
-  filterRow: { gap: 8, paddingHorizontal: GUTTER + 2, paddingTop: 2, paddingBottom: 16 },
-  /* `.filter-chip { padding:8px 14px; radius:100px; font-size:11.5px; weight:600 }` */
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.full, borderWidth: 1 },
-  chipText: { fontSize: 11.5, fontFamily: FONTS.bodySemi },
+  filterRow: { gap: SPACING.sm, paddingHorizontal: GUTTER, paddingTop: SPACING.xs, paddingBottom: SPACING.md },
 
-  /* `.card.tap:active { transform:scale(0.975) }` */
   cardPressed: { transform: [{ scale: 0.975 }] },
-  /* `.product-card { padding:12px }` — GlassCard always pads its children in an
-     inner View, so the card's own padding belongs on innerStyle, never style. */
-  cardInner: { padding: 12 },
+  /* GlassCard always pads its children in an inner View, so the card's own
+     padding belongs on innerStyle, never style. */
+  cardInner: { padding: SPACING.md - 4 },
 
-  /* `.product-img { height:96px; radius:16px; margin-bottom:10px }` */
-  imageWrap: { height: 96, borderRadius: 16, marginBottom: 10, overflow: 'hidden' },
+  imageWrap: { height: 96, borderRadius: RADIUS.md, marginBottom: SPACING.sm + 2, overflow: 'hidden' },
   image: { width: '100%', height: '100%' },
   imagePlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
-  /* `.product-tag { top:8; left:8; font-size:9px; weight:700; padding:4px 8px; radius:100px }` */
   tag: {
     position: 'absolute',
-    top: 8,
-    left: 8,
+    top: SPACING.sm,
+    left: SPACING.sm,
     maxWidth: '86%',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
     borderRadius: RADIUS.full,
   },
-  tagText: { fontSize: 9, fontFamily: FONTS.bodyBold },
+  tagText: { ...TYPOGRAPHY.micro, letterSpacing: 0 },
 
-  /* `.product-name { font-size:12.5px; weight:600; line-height:1.35; margin-bottom:6px }` */
-  productName: { fontSize: 12.5, lineHeight: 17, fontFamily: FONTS.bodySemi, marginBottom: 6 },
-  /* `.price-now { font-size:13.5px; weight:700; margin-bottom:10px }` */
-  price: { fontSize: 13.5, fontFamily: FONTS.bodyBold, marginBottom: 10 },
+  productName: { ...TYPOGRAPHY.label, fontFamily: TYPOGRAPHY.captionStrong.fontFamily, lineHeight: 18, marginBottom: SPACING.xs + 2 },
+  price: { ...TYPOGRAPHY.cardTitle, fontFamily: TYPOGRAPHY.sheetTitle.fontFamily, marginBottom: SPACING.sm + 2 },
 
-  /* `.btn-ghost { border:1px solid hairline-strong; font-size:12px; weight:600; padding:10px 0; radius:100px }` */
   ghostBtn: {
     borderWidth: 1,
     borderRadius: RADIUS.full,
-    paddingVertical: 10,
+    minHeight: INPUT.hitTarget,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',
   },
   ghostBtnDisabled: { opacity: 0.4 },
   ghostBtnPressed: { transform: [{ scale: 0.97 }] },
-  ghostLabel: { fontSize: 12, fontFamily: FONTS.bodySemi },
+  ghostLabel: TYPOGRAPHY.captionStrong,
 
-  footer: { paddingVertical: 16 },
+  footer: { paddingVertical: SPACING.md },
 });
