@@ -32,6 +32,7 @@ import { FitnessGoal, MemberProfile } from '../../types';
 import { GOALS } from './profileGoals';
 import { LIMITS } from '../../utils/onboardingProfile';
 import { userMessage } from '../../utils/userMessage';
+import { formatIndianMobileInput, isIndianMobile, toE164 } from '../../utils/phone';
 import { useBottomSpace } from '../../hooks/useBottomSpace';
 
 /**
@@ -191,7 +192,7 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
   useEffect(() => {
     if (!visible) return;
     setName(user?.name ?? '');
-    setPhone(user?.phone ?? '');
+    setPhone(user?.phone ? formatIndianMobileInput(user.phone) : '');
     setWeight(known(profile?.weight));
     setHeight(known(profile?.height));
     setGoal(profile?.fitnessGoal);
@@ -207,7 +208,9 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
   const trimmedPhone = phone.trim();
 
   const nameChanged = trimmedName !== (user?.name ?? '');
-  const phoneChanged = trimmedPhone !== (user?.phone ?? '');
+  // Compared in E.164, the way it's stored, so re-grouping the same number
+  // ("98765 43210" vs "+919876543210") doesn't count as a change.
+  const phoneChanged = (toE164(trimmedPhone) ?? trimmedPhone) !== (user?.phone ?? '');
   const photoChanged = photo.kind !== 'keep';
   // Only re-submit the fitness profile when a fitness value actually
   // changed — that endpoint regenerates the AI plan through an LLM, which
@@ -290,8 +293,13 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
     if (!dirty || saving) return;
     // Field problems show on the field itself, not in an alert.
     const nextNameError = trimmedName ? null : 'Add your name — it can’t be empty.';
-    const nextPhoneError =
-      phoneChanged && !trimmedPhone ? 'Add a phone number, or tap Cancel to keep your current one.' : null;
+    const nextPhoneError = !phoneChanged
+      ? null
+      : !trimmedPhone
+        ? 'Add a phone number, or tap Cancel to keep your current one.'
+        : !isIndianMobile(trimmedPhone)
+          ? 'Enter a valid 10-digit mobile number.'
+          : null;
     setNameError(nextNameError);
     setPhoneError(nextPhoneError);
     if (nextNameError || nextPhoneError) {
@@ -324,7 +332,7 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
       // all land or none do.
       const payload: { name?: string; phone?: string; avatarUrl?: string | null } = {};
       if (nameChanged) payload.name = trimmedName;
-      if (phoneChanged) payload.phone = trimmedPhone;
+      if (phoneChanged) payload.phone = toE164(trimmedPhone) ?? trimmedPhone;
       if (photo.kind === 'new') {
         const { secure_url } = await uploadToCloudinary(photo.uri, 'avatars');
         payload.avatarUrl = secure_url;
@@ -474,15 +482,20 @@ export const EditProfileSheet: React.FC<Props> = ({ visible, profile, onClose, o
                 label="Phone"
                 value={phone}
                 onChangeText={(t) => {
-                  setPhone(t);
+                  setPhone(formatIndianMobileInput(t));
                   if (phoneError) setPhoneError(null);
                 }}
                 error={phoneError}
-                placeholder="Add phone"
+                placeholder="98765 43210"
+                leftIcon={
+                  <Text style={{ fontFamily: INPUT_LABEL.fontFamily, fontSize: FONT_SIZE.md, color: colors.textSecondary }}>
+                    +91
+                  </Text>
+                }
                 returnKeyType="done"
                 onSubmitEditing={handleDone}
                 keyboardType="phone-pad"
-                autoComplete="tel"
+                autoComplete="tel-national"
                 textContentType="telephoneNumber"
                 editable={!saving}
                 selectionColor={colors.primary}
